@@ -112,9 +112,14 @@ def prepare():
     return app
 
 
-def loudness(seconds=1.2):
-    """Record what the speakers get; returns the RMS level (0 to 32767)."""
-    raw = subprocess.run(["timeout", str(seconds), "parec", "--latency-msec=50", "-d", "cue.monitor", "--format=s16le", "--rate=44100", "--channels=1"], capture_output=True).stdout
+def loudness(seconds=1.2, action=None):
+    """Record what the speakers get; returns the RMS level (0 to 32767).
+    With an action, the recorder is already running when it happens."""
+    p = subprocess.Popen(["timeout", str(seconds + (1 if action else 0)), "parec", "--latency-msec=50", "-d", "cue.monitor", "--format=s16le", "--rate=44100", "--channels=1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if action:
+        time.sleep(1)
+        action()
+    raw = p.communicate()[0]
     s = array.array("h", raw[: len(raw) // 2 * 2])
     loudness.samples = len(s)
     return (sum(v * v for v in s) / len(s)) ** 0.5 if s else 0
@@ -324,8 +329,7 @@ def t_click():
     x, y = spots["play Boom Cinematic Deep"]
     xdo("mousemove", int(x), int(y))
     time.sleep(0.3)
-    xdo("click", 1)
-    v = loudness(1.5)
+    v = loudness(1.5, lambda: xdo("click", 1))
     grab("4a-click")
     need(v > 50, f"silent (level {v:.1f} from {loudness.samples} samples) " + " ".join(inputs()))
     return f"level {v:.0f}"

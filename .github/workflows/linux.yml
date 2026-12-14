@@ -30,8 +30,8 @@ jobs:
           restore-keys: linux-
       - name: Install what the build needs
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file xdg-utils \
+          sudo apt-get -o Acquire::Retries=5 update -q
+          sudo apt-get -o Acquire::Retries=5 install -qy libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file xdg-utils \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-tools
       - name: Build
         run: |
@@ -75,14 +75,14 @@ jobs:
           path: out
       - name: Install the test tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy webkit2gtk-driver libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio \
+          sudo apt-get -o Acquire::Retries=5 update -q
+          sudo apt-get -o Acquire::Retries=5 install -qy webkit2gtk-driver libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio \
             xvfb openbox xdotool imagemagick pulseaudio-utils ffmpeg python3-gi gir1.2-gtk-3.0 desktop-file-utils dbus-x11 libfuse2* \
             ${{ matrix.sound == 'pipewire' && 'pipewire pipewire-pulse wireplumber' || 'pulseaudio' }}
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
           # a dummy sound card
-          sudo modprobe snd-dummy || { sudo apt-get install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe snd-dummy; } || true
+          sudo modprobe snd-dummy || { sudo apt-get -o Acquire::Retries=5 install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe snd-dummy; } || true
           sudo chmod -R a+rw /dev/snd || true
           cat /proc/asound/cards || true
       - name: Use the app
