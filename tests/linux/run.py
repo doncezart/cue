@@ -182,8 +182,8 @@ def t_sound(name):
         v = loudness(1.6)
         state = "" if v > 50 else sound_state()
         stop()
-        need(v > 50, f"silent: {state}")
-        return f"level {v:.0f}"
+        need(v > 50, f"silent ({loudness.samples} samples): {state}")
+        return f"level {v:.0f}, {D.js('return window.__m.length')} players so far"
     return go
 
 
@@ -444,7 +444,10 @@ def main():
             time.sleep(1.5)
     else:
         subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
-    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cue"], check=False, stdout=subprocess.DEVNULL)
+    # A dummy sound card keeps time like a real one; PulseAudio's own null sink stalls for seconds.
+    card = Path("/proc/asound/Dummy").exists() and sys.argv[3:] != ["pipewire"]
+    sink = ["module-alsa-sink", "device=hw:Dummy,0"] if card else ["module-null-sink"]
+    print("sound card:", sink, subprocess.run(["pactl", "load-module", *sink, "sink_name=cue"], capture_output=True, text=True), flush=True)
     subprocess.run(["pactl", "set-default-sink", "cue"], check=False)
     start(["openbox"])
     start(["tauri-driver"])

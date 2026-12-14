@@ -81,6 +81,10 @@ jobs:
             ${{ matrix.sound == 'pipewire' && 'pipewire pipewire-pulse wireplumber' || 'pulseaudio' }}
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
+          # a dummy sound card
+          sudo modprobe snd-dummy || { sudo apt-get install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe snd-dummy; } || true
+          sudo chmod -R a+rw /dev/snd || true
+          cat /proc/asound/cards || true
       - name: Use the app
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)

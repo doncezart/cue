@@ -118,17 +118,20 @@ function thaw(m, renew, live, left = 3) {
     if (m.currentTime !== at) { thaw(m, renew, live); return; }
     if (!left) return;
     try { thaw(await renew(m), renew, live, left - 1); } catch (e) { /* stopped meanwhile */ }
-  }, 300);
+  }, 700 * (4 - left)); // patient: a sleeping sound device needs a moment too
+}
+// The Linux sound system remembers "muted" from a silent video and starts the next sound that way. Undo
+// that, but only as a sound starts: later on it's the user, muting Cue in the system's mixer.
+function unmute(m, live = () => true) {
+  const f = () => { if (m.muted && live()) m.muted = false; };
+  f(); m.addEventListener('volumechange', f);
+  setTimeout(() => m.removeEventListener('volumechange', f), 1000);
 }
 const drain = m => { m.pause(); m.removeAttribute('src'); m.load(); };
 function newPlayer() {
-  let el = new Audio(), run = 0, since = 0;
+  let el = new Audio(), run = 0;
   if (!LINUX) return el;
-  // The sound system remembers "muted" from a silent video and starts the next sound that way. Undo that,
-  // but only as a sound starts: later on it's the user, muting Cue in the system's mixer.
-  const unmute = () => { if (el.muted) el.muted = false; };
-  const heard = [['volumechange', () => { if (performance.now() - since < 1000) unmute(); }]];
-  el.addEventListener(...heard[0]);
+  const heard = [];
   const renew = async old => {
     const at = old.currentTime;
     el = new Audio();
@@ -136,13 +139,12 @@ function newPlayer() {
     for (const l of heard) { old.removeEventListener(...l); el.addEventListener(...l); }
     el.src = old.src; if (at) el.currentTime = at;
     drain(old);
-    since = performance.now();
+    unmute(el);
     await el.play();
-    unmute();
     return el;
   };
   const own = {
-    play: async () => { const n = ++run; since = performance.now(); unmute(); await el.play(); unmute(); if (n === run) thaw(el, renew, () => n === run); },
+    play: async () => { const n = ++run; unmute(el); await el.play(); if (n === run) thaw(el, renew, () => n === run); },
     pause: () => { run++; el.pause(); },
     addEventListener: (...l) => { heard.push(l); el.addEventListener(...l); },
   };
@@ -178,6 +180,7 @@ async function play(id, from = 0, byHover = false) {
     v.muted = byHover; v.volume = S.set.vol; v.loop = S.set.loop;
     try { v.currentTime = from || 0; } catch (e) {}
     markCells();
+    if (LINUX && !byHover) unmute(v, () => media === v && !S.byHover);
     try { await v.play(); } catch (e) { if (e && e.name === 'AbortError') return; status("Can't play " + it.name, true); S.playing = null; markCells(); return; }
     if (LINUX) thaw(v, old => renewVideo(el, it, old, byHover), m => S.playing === id && media === m);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); footer();
@@ -456,6 +459,7 @@ async function renewVideo(el, it, old, byHover) {
   await new Promise(r => v.addEventListener('loadeddata', r, { once: true }));
   if (media !== v) throw new Error('stopped');
   v.muted = byHover;
+  if (!byHover) unmute(v, () => media === v && !S.byHover);
   await v.play();
   return v;
 }
@@ -821,7 +825,7 @@ async function viewer(it) {
   if (v && LINUX) {
     const plays = m => new Promise(r => m.addEventListener('playing', () => r(m), { once: true }));
     const renew = old => { const n = old.cloneNode(); n.volume = old.volume; old.replaceWith(n); drain(old); return plays(n); };
-    plays(v).then(m => thaw(m, renew, x => x.isConnected));
+    plays(v).then(m => { unmute(m); thaw(m, renew, x => x.isConnected); });
   }
 }
 async function closeViewer() {
@@ -1503,6 +1507,8 @@ async function boot() {
     const last = S.set.last[S.set.mode];
     if (last && last !== S.folder && S.dirs.includes(last)) setFolder(last);
   }
+  // Linux looks through its media plugins at the first sound, which can take a second: do that now, with an empty one.
+  if (LINUX) setTimeout(() => { new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=').load(); }, 300);
 }
 boot();
 })();
