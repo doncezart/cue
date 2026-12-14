@@ -489,7 +489,8 @@ def t_first(app):
     watch_players()
     t0 = D.js(CELL + "const t=Date.now();cell('Boom Cinematic Deep').querySelector('.pkey').click();return t")
     v = loudness(1.5)
-    note = f"level {v:.0f} from {loudness.samples} samples, {' '.join(inputs())}, {D.js("return window.__s.slice(0,12).map(x=>(x.t-a[0])+' ms: '+x.pos.toFixed(2))", t0)}"
+    steps = D.js("return window.__s.slice(0,12).map(x=>(x.t-a[0])+' ms: '+x.pos.toFixed(2))", t0)
+    note = f"level {v:.0f} from {loudness.samples} samples, {' '.join(inputs())}, {steps}"
     D.call("DELETE", D.sid)
     need(v > 50, note)
     return note
