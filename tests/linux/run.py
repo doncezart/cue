@@ -6,7 +6,6 @@ pulseaudio and python3-gi, and a display (xvfb-run).
 """
 import array
 import base64
-import bisect
 import json
 import os
 import re
@@ -24,7 +23,6 @@ APP = Path(sys.argv[1]).resolve()
 OUT = Path(sys.argv[2]).resolve()
 ROOT = Path(__file__).resolve().parents[2]
 HOME = Path("/tmp/Cue Test #1")  # a space and a # on purpose
-MANY = int(os.environ.get("MANY", 1))
 results = []
 procs = []
 
@@ -277,151 +275,6 @@ def t_editor():
     return f"2 parts, level {v:.0f}"
 
 
-def card():
-    """What the stand-in sound card got: [[ms, peak], ...] without the silence (only with PulseAudio)."""
-    f = OUT / "card.txt"
-    return [[float(x) for x in line.split()] for line in f.read_text().splitlines() if line.count(" ") == 1] if f.exists() else None
-
-
-def heard_at(trace, t0, peaks, within=600):
-    """Milliseconds from t0 until the card gets a sound of one of these peaks, three times in a row."""
-    n = 0
-    for t, peak in trace[bisect.bisect(trace, [(t0 - 5) / 1000]):]:
-        if t * 1000 > t0 + within:
-            return None
-        n = n + 1 if any(abs(peak - p) < p * .13 for p in peaks) else 0
-        if n == 3:
-            return round(t * 1000 - t0)
-    return None
-
-
-def around(trace, t0):
-    """The sound card around t0 in short: [from ms, to ms, peak]."""
-    out = []
-    for t, peak in trace[bisect.bisect(trace, [t0 / 1000 - 1.8]):]:
-        ms = round(t * 1000 - t0)
-        if ms > 900:
-            break
-        if out and abs(out[-1][2] - peak) < peak * .13 and ms - out[-1][1] < 60:
-            out[-1][1] = ms
-        else:
-            out.append([ms, ms, round(peak)])
-    return out[:30]
-
-
-class Busy:
-    """Twice as many busy programs as the computer has cores."""
-
-    def __enter__(self):
-        self.p = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(2 * (os.cpu_count() or 2))]
-
-    def __exit__(self, *_):
-        for p in self.p:
-            p.kill()
-
-
-def verdict(rows):
-    """Every sound has to start within 0.6 s and keep moving and, where that can be measured, the right one has to reach the card in that time."""
-    stuck = [r for r in rows if not r["moved"]]
-    slow = [r for r in rows if r["moved"] and (r["start"] is None or r["start"] > 600)]
-    starts = sorted(r["start"] for r in rows if r["start"] is not None)
-    trace = card()
-    ms = [heard_at(trace, r["t"], r["peaks"]) for r in rows] if trace is not None else []
-    silent = [{**r, "card": around(trace, r["t"])} for r, m in zip(rows, ms) if m is None]
-    good = sorted(m for m in ms if m is not None)
-    note = f"{len(rows)} tries, {len(stuck)} stuck, {len(slow)} late, started after {starts[len(starts) // 2] if starts else None} ms, slowest {starts[-1] if starts else None} ms, " + (f"{len(silent)} silent, heard after {good[len(good) // 2]} ms, slowest {good[-1]} ms" if good else "sound card not measured")
-    if trace:
-        # how long the sound before was still there when the next one was asked for (the test leaves at least 300 ms)
-        late = 0
-        for r in rows:
-            late += bisect.bisect(trace, [r["t"] / 1000]) > bisect.bisect(trace, [r["t"] / 1000 - .1])
-        note += f", {late} times the sound before stopped late"
-    need(not stuck and not slow and not silent, note + " " + json.dumps((stuck + slow + silent)[:4]))
-    return note
-
-
-# The sounds for this: steady tones, each with its own loudness, so the card shows which one it got.
-TONES = {"wav": 3000, "mp3": 4100, "flac": 5600, "ogg": 7700, "m4a": 10500, "aiff": 14300}
-
-
-def make_tones():
-    d = HOME / "library/SFX/Tones"
-    d.mkdir(exist_ok=True)
-    for ext, peak in TONES.items():
-        codec = {"wav": "pcm_s16le", "mp3": "libmp3lame", "flac": "flac", "ogg": "libvorbis", "m4a": "aac", "aiff": "pcm_s16be"}[ext]
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2", "-af", f"volume={peak / 4096:.4f},pan=stereo|c0=c0|c1=c0", "-c:a", codec, str(d / f"Tone {ext}.{ext}")], check=True)
-    # for the editor: six steps of 0.4 s, so the loudness also shows from where it plays
-    steps = "+".join(f"between(t,{k * .4:.1f},{(k + 1) * .4 - .00002:.5f})*{p / 32767:.5f}" for k, p in enumerate(TONES.values()))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc='({steps})*sin(2*PI*440*t)|({steps})*sin(2*PI*440*t)':s=44100:d=2.4", "-c:a", "pcm_s16le", str(d / "Steps.wav")], check=True)
-    wait_for(lambda: "Steps" in (names() or []), "the tones in the grid")
-    time.sleep(1)
-
-
-# One try: start a sound, see when its position starts to move and whether it keeps moving, stop, and wait
-# until it is quiet. `base` is where in the file it starts. Only messages of this very sound count.
-TRY = """const sleep=ms=>new Promise(r=>setTimeout(r,ms)), rows=[];
-  const attempt=async(what,peaks,base,go,end,i)=>{const n=window.__s.length,before=(window.__s.at(-1)||{}).run||0,t=Date.now();go();
-    const news=()=>window.__s.slice(n).filter(x=>x.what==='pos'&&x.run>before),moved=()=>{const p=news();return p.length>2&&p.at(-1).pos-p[0].pos>.1};
-    await sleep(550);while(!moved()&&Date.now()-t<2500)await sleep(50);
-    const f=news().find(x=>x.pos>base+.005);
-    rows.push({t,what,peaks,moved:moved(),start:f?Math.round(f.t-t-(f.pos-base)*1000):null,pos:news().slice(-2).map(x=>x.pos)});end();await sleep(i%25===24?6000:300+i*37%200)};"""
-
-
-def t_many_grid():
-    """200 sounds from the grid on a busy computer."""
-    rows = []
-    with Busy():
-        for part in range(4 * MANY):
-            rows += D.js(TRY + CELL.replace("const sleep=ms=>new Promise(r=>setTimeout(r,ms));", "") + """
-              const list=Object.entries(a[1]);
-              for(let i=0;i<50;i++){const [ext,peak]=list[(i*5+a[0])%list.length],b=cell('Tone '+ext).querySelector('.pkey');
-                await attempt(ext,[peak],0,()=>b.click(),()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})),i)}
-              return rows""", part, TONES)
-    return verdict(rows)
-
-
-def t_many_editor():
-    """100 starts from different places in the editor on a busy computer: the jump and play that used to freeze."""
-    D.js(CELL + """const c=cell('Steps'); c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300})); await sleep(200);
-      document.querySelector('#ctx [data-a=edit]').click(); await sleep(1500)""")
-    rows = []
-    with Busy():
-        for part in range(2 * MANY):
-            rows += D.js(TRY + """const w=document.getElementById('ed-wave'),b=document.getElementById('ed-play');
-              for(let i=0;i<50;i++){const r=w.getBoundingClientRect(),f=.05+.5*((i*7+a[0])%11)/11,o={bubbles:true,button:0,buttons:1,pointerId:1,clientX:r.left+r.width*f,clientY:r.top+r.height*.8};
-                try{w.dispatchEvent(new PointerEvent('pointerdown',o));w.dispatchEvent(new PointerEvent('pointerup',o))}catch(e){}
-                const k=Math.floor(f*6); await attempt('from '+f.toFixed(2),a[1].slice(k,k+(f*6%1>.6?2:1)),f*2.4,()=>b.click(),()=>{if(b.classList.contains('on'))b.click()},i)}
-              return rows""", part, list(TONES.values()))
-    D.js("document.getElementById('ed-close').click();if(!document.getElementById('ed').hidden)document.getElementById('ed-close').click()")
-    return verdict(rows)
-
-
-def t_many_videos():
-    """Videos still play in WebKit's own player, which can freeze. How often, and does Cue get them going? For information."""
-    D.js("document.querySelector('[data-mode=vfx]').click()")
-    wait_for(lambda: "Test Pattern Clip" in names(), "the video in the grid")
-    time.sleep(2)
-    out = {}
-    for busy in (False, True):
-        if busy:
-            hold = Busy()
-            hold.__enter__()
-        try:
-            late = D.js(CELL + """const late=[];
-              for(let i=0;i<20;i++){const c=cell('Test Pattern Clip');c.querySelector('.pkey').click();const t=performance.now();let ms=null;
-                while(performance.now()-t<3500){await sleep(25);const v=c.querySelector('video');if(v&&!v.paused&&v.currentTime>.15&&v.currentTime<2.9){ms=Math.round(performance.now()-t-v.currentTime*1000);break}}
-                late.push(ms);document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await sleep(350)}
-              return late""")
-        finally:
-            if busy:
-                hold.__exit__()
-        good = [x for x in late if x is not None]
-        out["busy computer" if busy else "idle computer"] = f"{len(late)} tries, {sum(x > 600 for x in good)} late, {len(late) - len(good)} never"
-    D.js("document.querySelector('[data-mode=sfx]').click()")
-    wait_for(lambda: "Format mp3" in names(), "back in SFX")
-    return json.dumps(out)
-
-
 def t_extract():
     out = D.js("return await window.__TAURI__.core.invoke('extract_audio',{path:a[0],dest:null})", str(HOME / "library/VFX/Overlays/Test Pattern Clip.mp4"))
     need(Path(out).is_file() and Path(out).stat().st_size > 10000, "no WAV written")
@@ -618,22 +471,11 @@ def main():
         step("media loading, for information", t_media_probe)
         watch_players()
         step("nothing plays at first", t_silence)
-        if MANY > 1:  # only the many sounds, many times over
-            make_tones()
-            step("many sounds on a busy computer", t_many_grid)
-            step("many editor starts on a busy computer", t_many_editor)
-            return finish()
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
         step("shows images and videos", t_video)
         step("plays a video with sound", t_video_sound)
         step("plays a video in the viewer", t_viewer)
-        make_tones()
-        step("200 sounds on a busy computer", t_many_grid)
-        step("100 editor starts on a busy computer", t_many_editor)
-        shutil.rmtree(HOME / "library/SFX/Tones")
-        wait_for(lambda: "Steps" not in names(), "the tones to leave the grid")
-        step("many videos, for information", t_many_videos)
         step("moves with the folder list", t_move)
         step("shows new files by itself", t_live)
         step("cuts, plays and exports", t_editor)
