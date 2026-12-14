@@ -116,6 +116,7 @@ def loudness(seconds=1.2):
     """Record what the speakers get; returns the RMS level (0 to 32767)."""
     raw = subprocess.run(["timeout", str(seconds), "parec", "--latency-msec=50", "-d", "cue.monitor", "--format=s16le", "--rate=44100", "--channels=1"], capture_output=True).stdout
     s = array.array("h", raw[: len(raw) // 2 * 2])
+    loudness.samples = len(s)
     return (sum(v * v for v in s) / len(s)) ** 0.5 if s else 0
 
 
@@ -326,7 +327,7 @@ def t_click():
     xdo("click", 1)
     v = loudness(1.5)
     grab("4a-click")
-    need(v > 50, f"silent (level {v:.1f}) " + " ".join(inputs()))
+    need(v > 50, f"silent (level {v:.1f} from {loudness.samples} samples) " + " ".join(inputs()))
     return f"level {v:.0f}"
 
 
@@ -376,6 +377,25 @@ def t_drag_tree():
     carry(spots["Format flac"], spots["folder SFX/UI"], "4d-tree")
     wait_for(dst.exists, "the file in UI", 8)
     need(not src.exists(), "the file is still in the old folder")
+
+
+def t_first(app):
+    """The first sound after a start, followed closely."""
+    subprocess.run(["pkill", "-f", "tauri-driver"])
+    time.sleep(6)
+    start(["tauri-driver"])
+    time.sleep(2)
+    D.open(app)
+    wait_for(lambda: "Boom Cinematic Deep" in (names() or []), "the sounds")
+    time.sleep(4)
+    watch_players()
+    D.js(CELL + """window.__t=[];const t0=performance.now();setInterval(()=>{if(window.__t.length<25)window.__t.push([Math.round(performance.now()-t0),...window.__m.map(m=>m.currentTime.toFixed(2)+(m.paused?'p':'')+(m.muted?'m':''))].join(' '))},80);
+      cell('Boom Cinematic Deep').querySelector('.pkey').click()""")
+    v = loudness(1.5)
+    note = f"level {v:.0f} from {loudness.samples} samples, {' '.join(inputs())}, {D.js('return window.__t')}"
+    D.call("DELETE", D.sid)
+    need(v > 50, note)
+    return note
 
 
 def t_trash():
@@ -453,6 +473,8 @@ def main():
         step("plays on a click right after a drag", t_click)
         step("drags onto a folder in the tree", t_drag_tree)
         subprocess.run(["pkill", "-f", str(HOME)])
+        time.sleep(2)
+        step("the first sound after a start", lambda: t_first(app))
         step("first run and install", lambda: t_setup(app))
     ok = all(r[0] for r in results)
     (OUT / "results.txt").write_text("\n".join(f"{'PASS' if p else 'FAIL'}  {n}  |  {note}" for p, n, note in results) + "\n")

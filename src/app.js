@@ -122,24 +122,27 @@ function thaw(m, renew, live, left = 3) {
 }
 const drain = m => { m.pause(); m.removeAttribute('src'); m.load(); };
 function newPlayer() {
-  let el = new Audio(), run = 0;
+  let el = new Audio(), run = 0, since = 0;
   if (!LINUX) return el;
-  // The sound system remembers "Cue is muted" from a silent video and starts the next sound that way.
-  // Only a change is passed on to it, so say it twice.
-  const heard = [['loadeddata', e => { if (!e.target.muted) { e.target.muted = true; e.target.muted = false; } }]];
+  // The sound system remembers "muted" from a silent video and starts the next sound that way. Undo that,
+  // but only as a sound starts: later on it's the user, muting Cue in the system's mixer.
+  const unmute = () => { if (el.muted) el.muted = false; };
+  const heard = [['volumechange', () => { if (performance.now() - since < 1000) unmute(); }]];
   el.addEventListener(...heard[0]);
   const renew = async old => {
     const at = old.currentTime;
     el = new Audio();
-    for (const k of ['preload', 'loop', 'volume', 'muted']) el[k] = old[k];
+    for (const k of ['preload', 'loop', 'volume']) el[k] = old[k];
     for (const l of heard) { old.removeEventListener(...l); el.addEventListener(...l); }
     el.src = old.src; if (at) el.currentTime = at;
     drain(old);
+    since = performance.now();
     await el.play();
+    unmute();
     return el;
   };
   const own = {
-    play: async () => { const n = ++run; await el.play(); if (n === run) thaw(el, renew, () => n === run); },
+    play: async () => { const n = ++run; since = performance.now(); unmute(); await el.play(); unmute(); if (n === run) thaw(el, renew, () => n === run); },
     pause: () => { run++; el.pause(); },
     addEventListener: (...l) => { heard.push(l); el.addEventListener(...l); },
   };
