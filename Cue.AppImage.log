@@ -1,0 +1,10 @@
+
+(cue:4907): dbind-WARNING **: 09:46:17.240: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+0:00:01.388482894  4975 0x5559f2a7c2c0 WARN            webkitcommon GStreamerCommon.cpp:1071:isGStreamerPluginAvailable: Plugin subenc not found. Please check your GStreamer installation
+WebKit wasn't able to find a WebVTT encoder. Subtitles handling will be degraded unless gst-plugins-bad is installed.
+0:00:01.388558688  4975 0x5559f2a7c2c0 WARN     GST_ELEMENT_FACTORY gstelementfactory.c:701:gst_element_factory_make_with_properties: no such element factory "fakevideosink"!
+GStreamer element fakevideosink not found. Please install it
+0:00:01.407964157  4975 0x5559f2aa9d20 WARN                  queue2 gstqueue2.c:2444:gst_queue2_locked_enqueue:<queue2-0> custom-downstream-sticky event can't be added to temp file: custom-downstream-sticky event: 0x5559f42564f0, time 99:99:99.999999999, seq-num 70, http-headers, uri=(string)blob:tauri://localhost/05a2d868-cf79-43fa-ad20-a8c2920175ed, http-status-code=(uint)200, request-headers=(structure)"request-headers\,\ Referer\=\(string\)\"\"\,\ Connection\=\(string\)close\,\ Icy-Metadata\=\(string\)1\;", response-headers=(structure)"response-headers\,\ Content-Type\=\(string\)audio/x-wav\,\ Content-Length\=\(guint64\)211724\,\ Referrer-Policy\=\(string\)strict-origin-when-cross-origin\;";
+0:00:01.466938983  4975 0x5559f3169de0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps
+0:00:01.469096529  4975 0x5559f3169ea0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps
+0:00:01.469548281  4975 0x5559f3169ea0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps

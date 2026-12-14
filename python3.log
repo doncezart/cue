@@ -1,0 +1,4 @@
+
+(drop_target.py:5168): dbind-WARNING **: 09:46:24.759: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+
+(drop_target.py:5230): dbind-WARNING **: 09:46:31.031: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
