@@ -5,6 +5,10 @@ const T = window.__TAURI__;
 const invoke = (cmd, args) => T ? T.core.invoke(cmd, args) : Promise.reject(new Error('Not running inside the app'));
 const fileUrl = p => T ? T.core.convertFileSrc(p) : p;
 const $ = id => document.getElementById(id);
+// The same app runs on Linux; only paths, media loading and a few words differ there.
+const LINUX = /Linux/.test(navigator.userAgent);
+const SEP = LINUX ? '/' : '\\';
+const osText = t => LINUX ? t.replace(/Explorer/g, 'the file manager').replace(/the Recycle Bin/g, 'the trash').replace(/Recycle Bin/g, 'trash').replace(/Cue\.exe/g, 'Cue').replace(/Start menu/g, 'App menu') : t;
 const app = $('app');
 
 // Formats the WebView (Chromium) plays itself; other audio is decoded to a WAV preview by the Rust core.
@@ -31,7 +35,7 @@ const TIPS = {
   music: ['Music', () => S.set.mode === 'music' ? 'ON' : '', 'Songs and music beds.'],
   playall: ['Play all', () => S.playAll ? 'ON' : 'OFF', 'Plays everything in this list, one after another. Drag the playing row onto a folder (or press M) and the next one starts.'],
   cell: ['Grid size', () => S.set.cell + ' PX', 'Smaller squares fit more on screen. Ctrl + mouse wheel over the grid does the same.'],
-  openhere: ['Open in Explorer', () => '', 'Show this folder in Explorer.'],
+  openhere: [osText('Open in Explorer'), () => '', osText('Show this folder in Explorer.')],
 };
 
 const S = {
@@ -79,7 +83,30 @@ function folderPath(key) {
   for (const b of S.bases) if (inKey(key, b.key) && (!best || b.key.length > best.key.length)) best = b;
   if (!best) return null;
   const rest = key.slice(best.key.length).split('/').filter(Boolean);
-  return rest.length ? best.path.replace(/[\\/]+$/, '') + '\\' + rest.join('\\') : best.path;
+  return rest.length ? best.path.replace(/[\\/]+$/, '') + SEP + rest.join(SEP) : best.path;
+}
+
+// ---------- media addresses ----------
+// WebKit on Linux hands sound and video to GStreamer, which can't read the app's own file addresses.
+// There the file is read first and played from memory; the most recent ones are kept.
+const BLOBS = new Map(), BLOB_MAX = 400e6;
+async function mediaUrl(path, stamp) {
+  if (!LINUX) return fileUrl(path);
+  const key = path + '|' + (stamp || '');
+  let b = BLOBS.get(key);
+  if (b) { BLOBS.delete(key); BLOBS.set(key, b); return b.url; }
+  const r = await fetch(fileUrl(path));
+  if (!r.ok) throw new Error('cannot read the file');
+  const data = await r.blob();
+  b = { url: URL.createObjectURL(data), size: data.size };
+  BLOBS.set(key, b);
+  let sum = 0; for (const x of BLOBS.values()) sum += x.size;
+  for (const [k, x] of BLOBS) {
+    if (sum <= BLOB_MAX) break;
+    if (k === key || A.src === x.url || EA.src === x.url || document.querySelector(`video[src^="${x.url}"]`)) continue;
+    URL.revokeObjectURL(x.url); BLOBS.delete(k); sum -= x.size;
+  }
+  return b.url;
 }
 
 // ---------- playback (audio element for sounds, the cell's own <video> for videos) ----------
@@ -112,12 +139,13 @@ async function play(id, from = 0, byHover = false) {
     cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); footer();
     return;
   }
-  const src = it._preview ? fileUrl(it._preview) : (NATIVE.has(it.ext) ? fileUrl(it.path) : null);
+  let src = it._preview ? fileUrl(it._preview) : (NATIVE.has(it.ext) ? fileUrl(it.path) : null);
   if (media !== A) halt();
   S.selected = id; S.playing = id; S.byHover = byHover;
   markCells();
   try {
     if (!src) throw new Error('needs preview');
+    if (LINUX) { src = await mediaUrl(it._preview || it.path, it.mtime); if (S.playing !== id) return; }
     if (A.src !== src) A.src = src;
     A.loop = S.set.loop; A.volume = S.set.vol;
     if (from) A.currentTime = from;
@@ -261,7 +289,7 @@ async function recycle(paths) {
   const cont = S.playAll && paths.includes(playingPath);
   const idx = S.list.indexOf(S.playing != null ? S.playing : S.selected);
   if (paths.includes(playingPath)) { halt(); A.removeAttribute('src'); A.load(); }
-  try { const r = await invoke('recycle_items', { paths }); status(`Moved ${r.done} to the Recycle Bin`); } catch (e) { status('Could not remove: ' + e, true); return; }
+  try { const r = await invoke('recycle_items', { paths }); status(osText(`Moved ${r.done} to the Recycle Bin`)); } catch (e) { status('Could not remove: ' + e, true); return; }
   await afterChange(cont, idx);
 }
 async function afterChange(cont, idx) {
@@ -369,7 +397,7 @@ function makeCell(id) {
     : `<span class="thumb"><span class="prog"><i></i></span></span>`;
   el.innerHTML = `<div class="in"><div class="c-top"><span class="name"></span><span class="file"></span><span class="path"></span><span class="cmt"></span></div>`
     + `<button class="screen" tabindex="-1">${body}<span class="msg"></span><span class="fmt"></span></button>`
-    + `<div class="c-bot"><span class="time"><span class="t">00:00.00</span><span class="tot"></span></span><button class="ck mv" aria-label="Move to folder" title="Move to folder (M)">${MOVE}</button><button class="ck bin" aria-label="Move to Recycle Bin" title="Move to Recycle Bin (Delete)">${BIN}</button><button class="ck cm" aria-label="Comment" title="Comment (C)">${CMT}</button><button class="ck star" aria-label="Favourite" title="Favourite">${STAR}</button><button class="ck pkey" aria-label="Play">${PLAY}</button></div></div>`;
+    + `<div class="c-bot"><span class="time"><span class="t">00:00.00</span><span class="tot"></span></span><button class="ck mv" aria-label="Move to folder" title="Move to folder (M)">${MOVE}</button><button class="ck bin" aria-label="${osText('Move to Recycle Bin')}" title="${osText('Move to Recycle Bin (Delete)')}">${BIN}</button><button class="ck cm" aria-label="Comment" title="Comment (C)">${CMT}</button><button class="ck star" aria-label="Favourite" title="Favourite">${STAR}</button><button class="ck pkey" aria-label="Play">${PLAY}</button></div></div>`;
   el._clip = el.querySelector('rect'); el._head = el.querySelector('.head'); el._prog = el.querySelector('.prog i');
   el._t = el.querySelector('.t'); el._tot = el.querySelector('.tot');
   if (kind !== 'audio') attachMedia(el, it);
@@ -392,7 +420,10 @@ function attachMedia(el, it) {
     v.addEventListener('loadedmetadata', () => { it._dur = v.duration; it._w = v.videoWidth; it._h = v.videoHeight; if (!it._w) none(); fillCell(el, it); });
     v.addEventListener('error', () => { none(); if (S.playing === it.id) { halt(); S.playing = null; markCells(); } });
     v.addEventListener('ended', () => { if (S.playing === it.id && !v.loop) ended(); });
-    v.src = fileUrl(it.path) + '#t=0.1'; box.prepend(v); el._vid = v;
+    if (!LINUX) v.src = fileUrl(it.path) + '#t=0.1';
+    else if (it.size > BLOB_MAX) { none(); return; }
+    else mediaUrl(it.path, it.mtime).then(u => { v.src = u + '#t=0.1'; }, none);
+    box.prepend(v); el._vid = v;
   }
 }
 function fillCell(el, it) {
@@ -610,10 +641,10 @@ function openCtx(x, y, it) {
     ctxBtn('fav', isFav(it) ? 'Remove from favourites' : 'Add to favourites', ''),
     ctxBtn('move', 'Move to folder…', 'M'),
     '<hr>',
-    ctxBtn('reveal', 'Show in Explorer', ''),
+    ctxBtn('reveal', osText('Show in Explorer'), ''),
     ctxBtn('copy', 'Copy path', ''),
     '<hr>',
-    ctxBtn('bin', 'Move to Recycle Bin', '', 'bad'),
+    ctxBtn('bin', osText('Move to Recycle Bin'), '', 'bad'),
   ].join('');
   m.hidden = false;
   const w = m.offsetWidth, h = m.offsetHeight;
@@ -644,7 +675,7 @@ $('ctx').addEventListener('click', e => {
   else if (a === 'note') openNote(anchorIn(el, '.cm'), it);
   else if (a === 'fav') setFav([it.path], !isFav(it));
   else if (a === 'move') openMenu(anchorIn(el, '.mv'), [it.path]);
-  else if (a === 'reveal') invoke('reveal', { path: it.path }).catch(err => status('Could not open Explorer: ' + err, true));
+  else if (a === 'reveal') invoke('reveal', { path: it.path }).catch(err => status(osText('Could not open Explorer: ') + err, true));
   else if (a === 'copy') navigator.clipboard.writeText(it.path).then(() => status('Copied the path of ' + titleOf(it))).catch(() => status('Could not copy the path', true));
   else if (a === 'bin') recycle([it.path]);
 });
@@ -727,7 +758,7 @@ async function viewer(it) {
   if (!ok || it.cloud) { status('No preview for ' + it.ext.toUpperCase() + ' files here: drag it into your editor', true); return; }
   stop(); hideTip();
   const size = (it.w || it._w) ? ' · ' + (it.w || it._w) + '×' + (it.h || it._h) : '';
-  const media = it.kind === 'image' ? `<img src="${esc(fileUrl(it.path))}" alt="">` : `<video src="${esc(fileUrl(it.path))}" controls autoplay ${S.set.loop ? 'loop' : ''}></video>`;
+  const media = it.kind === 'image' ? `<img src="${esc(fileUrl(it.path))}" alt="">` : `<video src="${esc(LINUX ? await mediaUrl(it.path, it.mtime).catch(() => '') : fileUrl(it.path))}" controls autoplay ${S.set.loop ? 'loop' : ''}></video>`;
   const lb = $('lb');
   lb.innerHTML = `${media}<div class="lb-cap print">${esc(it.name)}${size} · F FULL SCREEN · ESC CLOSE</div><div class="lb-keys"><button class="key lb-fs" aria-label="Full screen" title="Full screen (F)">${FS_ON}</button><button class="key lb-x" aria-label="Close" title="Close (Esc)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
   lb.hidden = false; wentFull = false;
@@ -1064,6 +1095,7 @@ async function openEditor(it) {
   $('ed-info').textContent = [(info.sr / 1000) + 'K', info.ch === 1 ? 'MONO' : info.ch === 2 ? 'STEREO' : info.ch + 'CH', info.float ? '32-BIT FLOAT' : info.bits + '-BIT', tcode(info.frames)].join(' · ');
   ED.src = it._preview ? fileUrl(it._preview) : NATIVE.has(it.ext) ? fileUrl(it.path) : null;
   if (!ED.src) { try { it._preview = await invoke('preview_wav', { path: it.path }); ED.src = fileUrl(it._preview); } catch (e) { $('ed-msg').textContent = "This format can't be played here; cutting still works."; } }
+  if (LINUX && ED.src) { try { ED.src = await mediaUrl(it._preview || it.path, it.mtime); } catch (e) { ED.src = null; } if (!ED.open || ED.it !== it) return; }
   EA.src = ED.src || '';
   renderParts(); fetchPeaks(); drawEd();
 }
@@ -1318,8 +1350,8 @@ new ResizeObserver(() => { cancelAnimationFrame(rzT); rzT = requestAnimationFram
 // ---------- first-run setup (step 1 of the future tutorial) ----------
 // The chosen folder holds Cue's data (data) and, by default, the library (library).
 const SU = { info: null, mode: 'here', home: '', lib: null, move: true, start: false, desk: false };
-const joinPath = (a, b) => a.replace(/[\\/]+$/, '') + '\\' + b;
-const sameDir = (a, b) => { const n = p => (p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); return n(a) === n(b); };
+const joinPath = (a, b) => a.replace(/[\\/]+$/, '') + SEP + b;
+const sameDir = (a, b) => { const n = p => LINUX ? (p || '').replace(/\/+$/, '') : (p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); return n(a) === n(b); };
 const SETUP_WHAT = {
   here: 'Portable: the data and library folders sit next to Cue.exe, in the folder it is in now. Move that folder and everything comes along.',
   install: 'Installed for you only, no admin rights needed: Cue.exe moves to your programs folder and its data lives beside it.',
@@ -1334,7 +1366,7 @@ function renderSetup() {
   $('setup-home').textContent = SU.home || 'No folder picked yet';
   $('setup-home').title = SU.home;
   $('setup-pick').hidden = SU.mode !== 'custom';
-  $('setup-what').textContent = SETUP_WHAT[SU.mode] + (SU.mode === 'here' || i.portable_ok ? '' : ' (The folder Cue.exe is in now is read-only.)');
+  $('setup-what').textContent = osText(SETUP_WHAT[SU.mode] + (SU.mode === 'here' || i.portable_ok ? '' : ' (The folder Cue.exe is in now is read-only.)'));
   const mv = $('opt-move');
   mv.hidden = !away; mv.disabled = install;
   mv.setAttribute('aria-pressed', String(install || SU.move));
@@ -1387,6 +1419,10 @@ $('setup-go').onclick = async () => {
 };
 
 async function boot() {
+  if (LINUX) {
+    for (const id of ['opt-move', 'opt-start']) { const t = $(id).lastChild; t.textContent = osText(t.textContent); }
+    $('open-here').setAttribute('aria-label', osText($('open-here').getAttribute('aria-label')));
+  }
   try {
     const su = await invoke('setup_info');
     if (su.needed) { showSetup(su); return; }

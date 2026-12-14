@@ -26,3 +26,4 @@ COMMENTS.md
 Thumbs.db
 desktop.ini
 .DS_Store
+__pycache__/

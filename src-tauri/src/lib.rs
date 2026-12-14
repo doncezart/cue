@@ -4,6 +4,7 @@ mod library;
 mod setup;
 mod editor;
 mod watch;
+mod platform;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -107,7 +108,18 @@ fn start_drag(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
         .run_on_main_thread(move || {
             let icon = drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec());
             let w2 = w.clone();
-            if let Err(e) = drag::start_drag(&w, drag::DragItem::Files(files), icon, move |_result, _cursor| {
+            #[cfg(windows)]
+            let source = &w;
+            // The drag library wants the GTK window, and puts the paths into file:// addresses as they
+            // are: names with spaces or # only work when they are escaped first.
+            #[cfg(target_os = "linux")]
+            let gtk = match w.gtk_window() {
+                Ok(g) => g,
+                Err(e) => return eprintln!("drag failed: {e}"),
+            };
+            #[cfg(target_os = "linux")]
+            let (source, files) = (&gtk, files.iter().map(|p| PathBuf::from(platform::escape(p))).collect::<Vec<_>>());
+            if let Err(e) = drag::start_drag(source, drag::DragItem::Files(files), icon, move |_result, _cursor| {
                 let _ = w2.emit("drag-end", ());
             }, drag::Options::default()) {
                 eprintln!("drag failed: {e}");
@@ -117,21 +129,9 @@ fn start_drag(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
 }
 
 /// Show the file in Explorer (or the file manager on Linux).
-#[tauri::command]
+#[tauri::command(async)]
 fn reveal(path: String) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Explorer reads `/select,"C:\a b\c.wav"`; Rust's own quoting of the whole argument
-        // breaks paths with spaces (Explorer then opens Documents instead).
-        std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.replace('/', "\\"))).spawn().map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(windows))]
-    {
-        let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default();
-        std::process::Command::new("xdg-open").arg(dir).spawn().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    platform::reveal(Path::new(&path))
 }
 
 #[tauri::command]
@@ -379,12 +379,7 @@ async fn write_index(app: AppHandle) -> Result<usize, String> {
 
 #[tauri::command]
 fn open_folder(path: String) -> Result<(), String> {
-    #[cfg(windows)]
-    let cmd = "explorer";
-    #[cfg(not(windows))]
-    let cmd = "xdg-open";
-    std::process::Command::new(cmd).arg(path).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    platform::open_folder(Path::new(&path))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

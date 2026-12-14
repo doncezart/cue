@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::library::{self, Config};
+use crate::platform;
 
 const DATA: &str = "data";
 const LIB: &str = "library";
@@ -41,7 +42,7 @@ fn home_data(home: &Path) -> Option<PathBuf> {
 /// Where the program data lives, or None on a first run (then the setup screen shows).
 pub fn find_data_dir(app: &AppHandle) -> Option<PathBuf> {
     // 1. data beside the exe: portable, installed, or moved into its home folder.
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+    if let Some(dir) = platform::app_file().parent().map(Path::to_path_buf) {
         if let Some(d) = home_data(&dir) {
             return Some(d);
         }
@@ -86,9 +87,9 @@ pub struct SetupInfo {
 
 #[tauri::command]
 pub fn setup_info(state: State<SetupState>) -> SetupInfo {
-    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = platform::app_file();
     let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-    let install_dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Cue")).unwrap_or_default();
+    let install_dir = platform::install_dir();
     SetupInfo {
         needed: state.needed,
         exe: exe.to_string_lossy().into(),
@@ -120,11 +121,11 @@ pub fn finish_setup(app: AppHandle, home: String, library: Option<String>, move_
     let cfg = Config { library: custom_lib.map(|p| p.to_string_lossy().into()), ..Default::default() };
     library::write_json(&data.join("config.json"), &cfg)?;
 
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = platform::app_file();
     let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
     let target = if move_exe && !same_dir(&exe_dir, &home) {
-        let t = home.join("Cue.exe");
-        std::fs::copy(&exe, &t).map_err(|e| format!("Cannot copy Cue.exe into {}: {e}", home.display()))?;
+        let t = home.join(platform::app_file_name());
+        std::fs::copy(&exe, &t).map_err(|e| format!("Cannot copy Cue into {}: {e}", home.display()))?;
         t
     } else {
         exe.clone()
@@ -145,13 +146,11 @@ pub fn finish_setup(app: AppHandle, home: String, library: Option<String>, move_
 
     // Shortcuts are a nicety: a failure doesn't stop setup.
     if start_menu {
-        if let Some(d) = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")) {
-            let _ = shortcut(&d.join("Cue.lnk"), &target);
-        }
+        let _ = platform::menu_shortcut(&target, &data);
     }
     if desktop {
         if let Ok(d) = app.path().desktop_dir() {
-            let _ = shortcut(&d.join("Cue.lnk"), &target);
+            let _ = platform::shortcut(&d, &target, &data);
         }
     }
 
@@ -162,35 +161,10 @@ pub fn finish_setup(app: AppHandle, home: String, library: Option<String>, move_
     if let Some(d) = target.parent() {
         cmd.current_dir(d);
     }
+    #[cfg(not(windows))]
+    platform::clean_env(&mut cmd);
     cmd.spawn().map_err(|e| format!("Cannot start {}: {e}", target.display()))?;
     app.exit(0);
-    Ok(())
-}
-
-#[cfg(windows)]
-fn shortcut(lnk: &Path, target: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    let dir = target.parent().unwrap_or(Path::new("."));
-    // Paths go in through environment variables, so no quoting can break the script.
-    let ok = std::process::Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:CUE_LNK);$s.TargetPath=$env:CUE_EXE;$s.WorkingDirectory=$env:CUE_DIR;$s.IconLocation=$env:CUE_EXE+',0';$s.Save()",
-        ])
-        .env("CUE_LNK", lnk)
-        .env("CUE_EXE", target)
-        .env("CUE_DIR", dir)
-        .creation_flags(0x0800_0000) // no console window
-        .status()
-        .map_err(|e| e.to_string())?
-        .success();
-    if ok { Ok(()) } else { Err("shortcut failed".into()) }
-}
-
-#[cfg(not(windows))]
-fn shortcut(_lnk: &Path, _target: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -199,8 +173,13 @@ pub fn cleanup_old_exe() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let Some(i) = args.iter().position(|a| a == "--cleanup") else { return };
     let Some(old) = args.get(i + 1).map(PathBuf::from) else { return };
-    let is_exe = old.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
-    if !is_exe || std::env::current_exe().ok().is_some_and(|me| same_dir(&me, &old)) {
+    // Only ever an app file: Cue.exe, an AppImage, or the plain Linux binary.
+    let is_app = if cfg!(windows) {
+        old.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    } else {
+        old.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage")) || old.file_name().is_some_and(|n| n == "cue")
+    };
+    if !is_app || same_dir(&platform::app_file(), &old) {
         return;
     }
     std::thread::spawn(move || {

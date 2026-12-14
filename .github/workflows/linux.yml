@@ -1,0 +1,84 @@
+# Builds Cue for Linux (one AppImage) and tests it by using the real app on a virtual screen.
+name: Linux
+
+on:
+  push:
+    branches: [linux]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # The oldest supported system, so the app also runs on newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/tauri-driver
+            src-tauri/target
+          key: linux-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: linux-
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file xdg-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-tools
+      - name: Build
+        run: |
+          npm ci
+          npm run release
+          mkdir -p out
+          cp src-tauri/target/release/bundle/appimage/*.AppImage out/Cue.AppImage
+          cp src-tauri/target/release/cue out/cue
+          test -x ~/.cargo/bin/tauri-driver || cargo install tauri-driver --version 2.2.0 --locked
+          cp ~/.cargo/bin/tauri-driver out/
+          ls -la out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cue-linux
+          path: out/
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        app: [cue, Cue.AppImage]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cue-linux
+          path: out
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy webkit2gtk-driver libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio \
+            xvfb openbox xdotool imagemagick pulseaudio pulseaudio-utils ffmpeg python3-gi gir1.2-gtk-3.0 desktop-file-utils dbus-x11 libfuse2* || exit 1
+          chmod +x out/*
+          echo "$PWD/out" >> "$GITHUB_PATH"
+      - name: Use the app
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/linux/run.py "out/${{ matrix.app }}" results
+      - name: Keep the results
+        if: always()
+        env:
+          REF: refs/ci/${{ matrix.os }}-${{ matrix.app }}
+        run: |
+          # Screenshots and logs go to a hidden ref, not to a branch: git fetch origin "refs/ci/*:refs/ci/*"
+          cat results/results.txt || true
+          cd results && git init -q && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "${{ github.sha }}" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:$REF"
