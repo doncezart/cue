@@ -1,9 +1,11 @@
 # Builds Cue for Linux (one AppImage) and tests it by using the real app on a virtual screen.
+# Push a tag like linux-test-1 and, if every test passes, it's published as a pre-release.
 name: Linux
 
 on:
   push:
     branches: [linux]
+    tags: ["linux-test-*"]
   workflow_dispatch:
 
 permissions:
@@ -77,7 +79,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 update -q
           sudo apt-get -o Acquire::Retries=5 install -qy webkit2gtk-driver libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio \
-            xvfb openbox xdotool imagemagick pulseaudio-utils ffmpeg python3-gi gir1.2-gtk-3.0 desktop-file-utils dbus-x11 libfuse2* \
+            xvfb openbox xdotool imagemagick pulseaudio-utils ffmpeg python3-gi gir1.2-gtk-3.0 desktop-file-utils dbus-x11 \
             ${{ matrix.sound == 'pipewire' && 'pipewire pipewire-pulse wireplumber' || 'pulseaudio' }}
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
@@ -99,3 +101,58 @@ jobs:
           cd results && git init -q && git add -A
           git -c user.name=ci -c user.email=ci@localhost commit -qm "${{ github.sha }}" || exit 0
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:$REF"
+
+  # Does the AppImage open on a computer where nothing was installed for it?
+  clean:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cue-linux
+          path: out
+      - name: Ubuntu
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update -q
+          sudo apt-get -o Acquire::Retries=5 install -qy --no-install-recommends xvfb xdotool imagemagick
+          sudo apt-get remove -qy "libfuse2*" "libwebkit2gtk*" || true
+          mkdir -p results
+          chmod +x out/Cue.AppImage
+          { ls -la out; file out/Cue.AppImage; dpkg -l | grep -E "fuse|webkit" || echo "no fuse or webkit packages"; } | tee results/ubuntu.txt
+          xvfb-run -a -s "-screen 0 1280x800x24" bash tests/linux/opens.sh out/Cue.AppImage results/ubuntu
+      - name: Fedora
+        if: always()
+        run: |
+          docker run --rm -e APPIMAGE_EXTRACT_AND_RUN=1 -v "$PWD:/w" -w /w fedora:latest bash -c '
+            dnf -qy install xorg-x11-server-Xvfb xdotool ImageMagick procps-ng mesa-libEGL mesa-libGL mesa-libgbm xorg-x11-xauth >/dev/null
+            cat /etc/fedora-release
+            xvfb-run -a -s "-screen 0 1280x800x24" bash tests/linux/opens.sh out/Cue.AppImage results/fedora'
+      - name: Keep the results
+        if: always()
+        run: |
+          sudo chown -R "$USER" results
+          cd results && git init -q && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "${{ github.sha }}" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:refs/ci/clean"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/linux-test-')
+    needs: [test, clean]
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cue-linux
+          path: out
+      - name: Publish
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          chmod +x out/Cue.AppImage
+          sha256sum out/Cue.AppImage
+          gh release create "$TAG" out/Cue.AppImage --title "Cue for Linux, test ${TAG#linux-test-}" --notes-from-tag --verify-tag --prerelease --latest=false
