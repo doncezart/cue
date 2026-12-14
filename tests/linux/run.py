@@ -2,7 +2,7 @@
 and drags a file into another window. Needs tauri-driver, WebKitWebDriver, xdotool, openbox,
 pulseaudio and python3-gi, and a display (xvfb-run).
 
-    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results>
+    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results> [pulse|pipewire]
 """
 import array
 import base64
@@ -114,7 +114,7 @@ def prepare():
 
 def loudness(seconds=1.2):
     """Record what the speakers get; returns the RMS level (0 to 32767)."""
-    raw = subprocess.run(["timeout", str(seconds), "parec", "-d", "cue.monitor", "--format=s16le", "--rate=44100", "--channels=1"], capture_output=True).stdout
+    raw = subprocess.run(["timeout", str(seconds), "parec", "--latency-msec=50", "-d", "cue.monitor", "--format=s16le", "--rate=44100", "--channels=1"], capture_output=True).stdout
     s = array.array("h", raw[: len(raw) // 2 * 2])
     return (sum(v * v for v in s) / len(s)) ** 0.5 if s else 0
 
@@ -193,6 +193,21 @@ def t_video():
     bad = [x for x in r if x[2] or x[1] in ("0x0", "-")]
     need(not bad, json.dumps(bad))
     return json.dumps(r)
+
+
+def t_video_sound():
+    """A click plays a video with its sound."""
+    D.js("document.querySelector('[data-mode=vfx]').click()")
+    wait_for(lambda: "Test Pattern Clip" in names(), "the video in the grid")
+    time.sleep(2)
+    D.js(CELL + "cell('Test Pattern Clip').querySelector('.pkey').click()")
+    v = loudness(1.5)
+    state = "" if v > 50 else sound_state()
+    stop()
+    D.js("document.querySelector('[data-mode=sfx]').click()")
+    wait_for(lambda: "Format mp3" in names(), "back in SFX")
+    need(v > 50, f"silent: {state}")
+    return f"level {v:.0f}"
 
 
 def t_move():
@@ -383,7 +398,12 @@ def t_setup(app):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     app = prepare()
-    subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
+    if sys.argv[3:] == ["pipewire"]:
+        for p in ("pipewire", "wireplumber", "pipewire-pulse"):
+            start([p])
+            time.sleep(1.5)
+    else:
+        subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
     subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cue"], check=False, stdout=subprocess.DEVNULL)
     subprocess.run(["pactl", "set-default-sink", "cue"], check=False)
     start(["openbox"])
@@ -397,6 +417,7 @@ def main():
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
         step("shows images and videos", t_video)
+        step("plays a video with sound", t_video_sound)
         step("moves with the folder list", t_move)
         step("shows new files by itself", t_live)
         step("cuts, plays and exports", t_editor)

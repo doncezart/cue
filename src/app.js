@@ -109,8 +109,42 @@ async function mediaUrl(path, stamp) {
   return b.url;
 }
 
+// An <audio> element. On Linux one can freeze: it says it plays, but its position stands still, and
+// loading another sound into it doesn't help. A new element does, so this swaps one in and carries on.
+function newPlayer() {
+  let el = new Audio(), run = 0;
+  if (!LINUX) return el;
+  const heard = [];
+  const swap = () => {
+    const old = el, at = old.currentTime;
+    el = new Audio();
+    for (const k of ['preload', 'loop', 'volume', 'muted']) el[k] = old[k];
+    for (const l of heard) { old.removeEventListener(...l); el.addEventListener(...l); }
+    el.src = old.src; if (at) el.currentTime = at;
+    old.pause(); old.removeAttribute('src'); old.load();
+    return el.play();
+  };
+  const watch = (n, left) => {
+    const at = el.currentTime;
+    setTimeout(() => {
+      if (n !== run || el.paused || el.ended) return;
+      if (el.currentTime !== at) watch(n, 3);
+      else if (left) swap().then(() => watch(n, left - 1), () => {});
+    }, 300);
+  };
+  const own = {
+    play: async () => { const n = ++run; await el.play(); if (n === run) watch(n, 3); },
+    pause: () => { run++; el.pause(); },
+    addEventListener: (...l) => { heard.push(l); el.addEventListener(...l); },
+  };
+  return new Proxy(own, {
+    get: (_, k) => own[k] || (typeof el[k] === 'function' ? el[k].bind(el) : el[k]),
+    set: (_, k, v) => { el[k] = v; return true; },
+  });
+}
+
 // ---------- playback (audio element for sounds, the cell's own <video> for videos) ----------
-const A = new Audio();
+const A = newPlayer();
 A.preload = 'auto';
 let media = A, raf = 0, hoverT = 0, imgT = 0;
 function itemOf(id) { return S.items[id]; }
@@ -1068,7 +1102,7 @@ async function listenDrops() {
 // The Rust side decodes the file once and keeps it in memory; the waveform is asked for per view,
 // so zooming goes down to single samples. Cuts are a sorted list of frame positions; the parts
 // between them can each be switched on or off and named, and every part that is on is exported.
-const EA = new Audio(); EA.preload = 'auto';
+const EA = newPlayer(); EA.preload = 'auto';
 const ED = { open: false, it: null, info: null, src: null, v: { a: 0, b: 1 }, cuts: [], meta: new Map(), sel: null, head: 0, pos: null, mk: -1, peaks: null, busy: false, again: false, dirty: false, playEnd: null, raf: 0 };
 const edCv = $('ed-wave'), ovCv = $('ed-ov');
 const tcode = f => { const s = Math.max(0, f) / ED.info.sr, m = Math.floor(s / 60), r = s - m * 60; return String(m).padStart(2, '0') + ':' + r.toFixed(3).padStart(6, '0'); };
