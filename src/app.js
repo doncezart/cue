@@ -109,31 +109,37 @@ async function mediaUrl(path, stamp) {
   return b.url;
 }
 
-// An <audio> element. On Linux one can freeze: it says it plays, but its position stands still, and
-// loading another sound into it doesn't help. A new element does, so this swaps one in and carries on.
+// On Linux a player can freeze: it says it plays, but its position stands still, and loading another
+// file into it doesn't help. A new one does. `renew` puts one in its place and resolves once it plays.
+function thaw(m, renew, live, left = 3) {
+  const at = m.currentTime;
+  setTimeout(async () => {
+    if (!live(m) || m.paused || m.ended) return;
+    if (m.currentTime !== at) { thaw(m, renew, live); return; }
+    if (!left) return;
+    try { thaw(await renew(m), renew, live, left - 1); } catch (e) { /* stopped meanwhile */ }
+  }, 300);
+}
+const drain = m => { m.pause(); m.removeAttribute('src'); m.load(); };
 function newPlayer() {
   let el = new Audio(), run = 0;
   if (!LINUX) return el;
-  const heard = [];
-  const swap = () => {
-    const old = el, at = old.currentTime;
+  // The sound system remembers "Cue is muted" from a silent video and starts the next sound that way.
+  // Only a change is passed on to it, so say it twice.
+  const heard = [['loadeddata', e => { if (!e.target.muted) { e.target.muted = true; e.target.muted = false; } }]];
+  el.addEventListener(...heard[0]);
+  const renew = async old => {
+    const at = old.currentTime;
     el = new Audio();
     for (const k of ['preload', 'loop', 'volume', 'muted']) el[k] = old[k];
     for (const l of heard) { old.removeEventListener(...l); el.addEventListener(...l); }
     el.src = old.src; if (at) el.currentTime = at;
-    old.pause(); old.removeAttribute('src'); old.load();
-    return el.play();
-  };
-  const watch = (n, left) => {
-    const at = el.currentTime;
-    setTimeout(() => {
-      if (n !== run || el.paused || el.ended) return;
-      if (el.currentTime !== at) watch(n, 3);
-      else if (left) swap().then(() => watch(n, left - 1), () => {});
-    }, 300);
+    drain(old);
+    await el.play();
+    return el;
   };
   const own = {
-    play: async () => { const n = ++run; await el.play(); if (n === run) watch(n, 3); },
+    play: async () => { const n = ++run; await el.play(); if (n === run) thaw(el, renew, () => n === run); },
     pause: () => { run++; el.pause(); },
     addEventListener: (...l) => { heard.push(l); el.addEventListener(...l); },
   };
@@ -170,6 +176,7 @@ async function play(id, from = 0, byHover = false) {
     try { v.currentTime = from || 0; } catch (e) {}
     markCells();
     try { await v.play(); } catch (e) { if (e && e.name === 'AbortError') return; status("Can't play " + it.name, true); S.playing = null; markCells(); return; }
+    if (LINUX) thaw(v, old => renewVideo(el, it, old, byHover), m => S.playing === id && media === m);
     cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); footer();
     return;
   }
@@ -437,6 +444,17 @@ function makeCell(id) {
   if (kind !== 'audio') attachMedia(el, it);
   fillCell(el, it);
   return el;
+}
+// a new <video> in the tile for a frozen one (see thaw)
+async function renewVideo(el, it, old, byHover) {
+  old.remove(); attachMedia(el, it); drain(old);
+  const v = media = el._vid;
+  v.preload = 'auto'; v.volume = S.set.vol; v.loop = S.set.loop;
+  await new Promise(r => v.addEventListener('loadeddata', r, { once: true }));
+  if (media !== v) throw new Error('stopped');
+  v.muted = byHover;
+  await v.play();
+  return v;
 }
 function attachMedia(el, it) {
   const box = el.querySelector('.thumb'), msg = el.querySelector('.msg');
@@ -797,6 +815,11 @@ async function viewer(it) {
   lb.innerHTML = `${media}<div class="lb-cap print">${esc(it.name)}${size} · F FULL SCREEN · ESC CLOSE</div><div class="lb-keys"><button class="key lb-fs" aria-label="Full screen" title="Full screen (F)">${FS_ON}</button><button class="key lb-x" aria-label="Close" title="Close (Esc)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
   lb.hidden = false; wentFull = false;
   const v = lb.querySelector('video'); if (v) v.volume = S.set.vol;
+  if (v && LINUX) {
+    const plays = m => new Promise(r => m.addEventListener('playing', () => r(m), { once: true }));
+    const renew = old => { const n = old.cloneNode(); n.volume = old.volume; old.replaceWith(n); drain(old); return plays(n); };
+    plays(v).then(m => thaw(m, renew, x => x.isConnected));
+  }
 }
 async function closeViewer() {
   const lb = $('lb'); if (lb.hidden) return;

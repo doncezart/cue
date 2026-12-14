@@ -158,17 +158,21 @@ def watch_players():
       HTMLMediaElement.prototype.play=function(){if(!window.__m.includes(this))window.__m.push(this);return p.call(this)}}""")
 
 
+def inputs():
+    text = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True).stdout
+    return re.findall(r"(Sink Input #\d+|Corked: \w+|Mute: \w+|Volume: [^/]*/ *\d+%)", text)
+
+
 def sound_state():
     """What the page and the sound server say, and whether another program can be heard."""
     page = D.js("return window.__m.map(m=>[m.tagName,m.currentTime,m.duration,m.paused,m.muted,m.volume,m.readyState,m.networkState,m.error&&m.error.message])")
 
     def run(*c):
         return subprocess.run(c, capture_output=True, text=True).stdout
-    inputs = re.findall(r"(Sink Input #\d+|Corked: \w+|Mute: \w+|application.name = .*)", run("pactl", "list", "sink-inputs"))
     other = subprocess.Popen(["paplay", str(HOME / "library/SFX/Whooshes/Long/Whoosh Pass By Deep.wav")])
     heard = loudness(1)
     other.kill()
-    return json.dumps({"page": page, "sinks": run("pactl", "list", "short", "sinks").strip(), "inputs": inputs, "paplay level": round(heard)})
+    return json.dumps({"page": page, "sinks": run("pactl", "list", "short", "sinks").strip(), "inputs": inputs(), "paplay level": round(heard)})
 
 
 def t_sound(name):
@@ -208,6 +212,22 @@ def t_video_sound():
     wait_for(lambda: "Format mp3" in names(), "back in SFX")
     need(v > 50, f"silent: {state}")
     return f"level {v:.0f}"
+
+
+def t_viewer():
+    """A double click opens a video large; it plays with sound."""
+    D.js("document.querySelector('[data-mode=vfx]').click()")
+    wait_for(lambda: "Test Pattern Clip" in names(), "the video in the grid")
+    D.js(CELL + "cell('Test Pattern Clip').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+    wait_for(lambda: D.js("return !!document.querySelector('#lb video')"), "the viewer")
+    v = loudness(1.5)
+    at = D.js("const v=document.querySelector('#lb video');return [v.currentTime,v.paused]")
+    D.shot("2b-viewer")
+    D.js("document.querySelector('#lb .lb-x').click()")
+    D.js("document.querySelector('[data-mode=sfx]').click()")
+    wait_for(lambda: "Format mp3" in names(), "back in SFX")
+    need(v > 50, f"silent, at {at}")
+    return f"level {v:.0f}, at {at}"
 
 
 def t_move():
@@ -306,7 +326,7 @@ def t_click():
     xdo("click", 1)
     v = loudness(1.5)
     grab("4a-click")
-    need(v > 50, f"silent (level {v:.1f})")
+    need(v > 50, f"silent (level {v:.1f}) " + " ".join(inputs()))
     return f"level {v:.0f}"
 
 
@@ -418,6 +438,7 @@ def main():
             step("plays " + n, t_sound(n))
         step("shows images and videos", t_video)
         step("plays a video with sound", t_video_sound)
+        step("plays a video in the viewer", t_viewer)
         step("moves with the folder list", t_move)
         step("shows new files by itself", t_live)
         step("cuts, plays and exports", t_editor)
