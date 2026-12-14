@@ -7,7 +7,7 @@ pulseaudio and python3-gi, and a display (xvfb-run).
 import array
 import base64
 import json
-import os
+import re
 import shutil
 import subprocess
 import sys
@@ -75,7 +75,7 @@ class Driver:
 
     def js(self, code, *args):
         """Run async code in the page; `return` gives the result back."""
-        src = "const a=[...arguments],cb=a.pop();(async()=>{" + code + "})().then(v=>cb({v}),e=>cb({e:String(e&&e.stack||e)}));"
+        src = "const a=[...arguments],cb=a.pop();(async()=>{" + code + "})().then(v=>cb({v}),e=>cb({e:String(e)+' '+(e&&e.stack||'')}));"
         r = self.call("POST", self.sid + "/execute/async", {"script": src, "args": list(args)})
         if r and "e" in r:
             raise RuntimeError("page: " + r["e"][:400])
@@ -142,15 +142,6 @@ def t_media_probe():
     return json.dumps(out)
 
 
-def play(name, seconds=1.0):
-    r = D.js(CELL + """
-      const c=cell(a[0]); if(!c) return {miss:1}; c.scrollIntoView({block:'center'});
-      c.querySelector('.pkey').click(); await sleep(a[1]*1000);
-      const c2=cell(a[0]); return {t:c2.querySelector('.t').textContent,st:document.querySelector('#app').innerText.match(/Can.t play.*/)?.[0]||''}""", name, seconds)
-    need(not r.get("miss"), "no tile called " + name)
-    return r
-
-
 def stop():
     D.js("document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
     time.sleep(0.3)
@@ -161,13 +152,32 @@ def t_silence():
     need(v < 5, f"the recorder already hears {v:.0f}")
 
 
+def watch_players():
+    """Remember every player the page starts, so a silent one can be described."""
+    D.js("""if(!window.__m){window.__m=[];const p=HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play=function(){if(!window.__m.includes(this))window.__m.push(this);return p.call(this)}}""")
+
+
+def sound_state():
+    """What the page and the sound server say, and whether another program can be heard."""
+    page = D.js("return window.__m.map(m=>[m.tagName,m.currentTime,m.duration,m.paused,m.muted,m.volume,m.readyState,m.networkState,m.error&&m.error.message])")
+
+    def run(*c):
+        return subprocess.run(c, capture_output=True, text=True).stdout
+    inputs = re.findall(r"(Sink Input #\d+|Corked: \w+|Mute: \w+|application.name = .*)", run("pactl", "list", "sink-inputs"))
+    other = subprocess.Popen(["paplay", str(HOME / "library/SFX/Whooshes/Long/Whoosh Pass By Deep.wav")])
+    heard = loudness(1)
+    other.kill()
+    return json.dumps({"page": page, "sinks": run("pactl", "list", "short", "sinks").strip(), "inputs": inputs, "paplay level": round(heard)})
+
+
 def t_sound(name):
     def go():
         D.js(CELL + "const c=cell(a[0]); if(!c) throw Error('no tile'); c.querySelector('.pkey').click()", name)
         v = loudness(1.6)
-        state = D.js(CELL + "return cell(a[0]).querySelector('.t').textContent", name)
+        state = "" if v > 50 else sound_state()
         stop()
-        need(v > 50, f"silent (level {v:.1f}, timer {state})")
+        need(v > 50, f"silent: {state}")
         return f"level {v:.0f}"
     return go
 
@@ -211,12 +221,13 @@ def t_editor():
     D.shot("3-editor")
     D.js("document.getElementById('ed-play').click()")
     v = loudness(1.2)
+    state = "" if v > 50 else sound_state()
     D.js("document.getElementById('ed-export').click()")
     out = HOME / "library/SFX/Impacts"
     wait_for(lambda: len(list(out.glob("Boom Cinematic Deep 0*.wav"))) == 2, "two exported parts")
     time.sleep(0.5)
     D.js("if(!document.getElementById('ed').hidden){document.getElementById('ed-close').click();document.getElementById('ed-close').click()}")
-    need(v > 50, f"parts exported, but playback in the editor is silent (level {v:.1f})")
+    need(v > 50, f"parts exported, but playback in the editor is silent: {state}")
     return f"2 parts, level {v:.0f}"
 
 
@@ -241,7 +252,65 @@ def xdo(*args):
     subprocess.run(["xdotool", *map(str, args)], check=True)
 
 
-def t_drag(name, expect):
+spots = {}
+
+
+def find_spots():
+    """Where things are in the window. The mouse tests run on a normally started app: WebKit
+    ignores the real mouse while WebDriver controls it."""
+    cue = window("^Cue$")
+    xdo("windowsize", "--sync", cue, 980, 760)
+    time.sleep(1.5)
+    spots.update(D.js("""const m=e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]};const o={};
+      for(const c of document.querySelectorAll('.cell')){o[c.querySelector('.name').textContent]=m(c.querySelector('.screen'));o['play '+c.querySelector('.name').textContent]=m(c.querySelector('.pkey'))}
+      for(const b of document.querySelectorAll('#tree-rows [data-folder]'))o['folder '+b.dataset.folder]=m(b);return o"""))
+    D.call("DELETE", D.sid)
+    return len(spots)
+
+
+def grab(name):
+    subprocess.run(["import", "-window", "root", str(OUT / f"{name}.png")])
+
+
+def start_plain(app):
+    start([str(app)], cwd=str(app.parent))
+    wait_for(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Cue$"], capture_output=True, text=True).stdout.split(), "the window")
+    time.sleep(3)
+    cue = window("^Cue$")
+    xdo("windowsize", "--sync", cue, 980, 760)
+    xdo("windowmove", cue, 0, 0)
+    xdo("windowactivate", "--sync", cue)
+    time.sleep(2)
+    grab("4a-plain")
+
+
+def t_click():
+    x, y = spots["play Boom Cinematic Deep"]
+    xdo("mousemove", int(x), int(y), "click", 1)
+    v = loudness(1.5)
+    need(v > 50, f"silent (level {v:.1f})")
+    return f"level {v:.0f}"
+
+
+def carry(a, b, shot):
+    """Press at a, move to b in small steps, let go."""
+    xdo("mousemove", int(a[0]), int(a[1]))
+    time.sleep(0.4)
+    xdo("mousedown", 1)
+    time.sleep(0.15)
+    try:
+        for i in range(1, 41):
+            xdo("mousemove", int(a[0] + (b[0] - a[0]) * i / 40), int(a[1] + (b[1] - a[1]) * i / 40))
+            time.sleep(0.04)
+        time.sleep(0.5)
+        grab(shot)
+    finally:
+        xdo("mouseup", 1)
+    time.sleep(1.5)
+    grab(shot + "-after")
+
+
+def t_drag(name, expect, shot):
     def go():
         log = OUT / "drop_target.txt"
         with open(log, "w") as f:
@@ -249,32 +318,16 @@ def t_drag(name, expect):
         try:
             wait_for(lambda: "READY" in log.read_text(), "the drop window")
             time.sleep(1)
-            cue, target = window("^Cue$"), window("^Drop target$")
-            xdo("windowsize", "--sync", cue, 980, 760)
-            xdo("windowmove", cue, 0, 0)
-            xdo("windowmove", target, 1010, 100)
-            time.sleep(1.5)
-            pos = D.js(CELL + "const c=cell(a[0]); c.scrollIntoView({block:'center'}); await sleep(400); const r=cell(a[0]).querySelector('.screen').getBoundingClientRect(); return [r.left+r.width/2,r.top+r.height/2]", name)
-            geo = dict(l.split("=") for l in subprocess.run(["xdotool", "getwindowgeometry", "--shell", cue], capture_output=True, text=True).stdout.split())
-            x, y = int(geo["X"]) + int(pos[0]), int(geo["Y"]) + int(pos[1])
-            xdo("windowactivate", "--sync", cue)
-            xdo("mousemove", x, y)
-            time.sleep(0.3)
-            xdo("mousedown", 1)
-            for i in range(1, 31):
-                xdo("mousemove", int(x + (1130 - x) * i / 30), int(y + (250 - y) * i / 30))
-                time.sleep(0.04)
-            subprocess.run(["import", "-window", "root", str(OUT / "4-dragging.png")])
-            time.sleep(0.4)
-            xdo("mouseup", 1)
-            time.sleep(1.5)
+            xdo("windowmove", window("^Drop target$"), 1010, 100)
+            xdo("windowactivate", "--sync", window("^Cue$"))
+            time.sleep(0.5)
+            carry(spots[name], (1130, 250), shot)
             got = [l[8:].strip() for l in log.read_text().splitlines() if l.startswith("DROPPED ")]
             need(got, "nothing arrived")
             path = urllib.parse.unquote(urllib.parse.urlparse(got[0]).path)
             need(path == str(expect), f"got {got[0]}")
             return got[0]
         finally:
-            subprocess.run(["xdotool", "mouseup", "1"])
             p.kill()
     return go
 
@@ -282,19 +335,7 @@ def t_drag(name, expect):
 def t_drag_tree():
     """Dragging a tile onto a folder of the tree moves the file there."""
     src, dst = HOME / "library/SFX/Format flac.flac", HOME / "library/SFX/UI/Format flac.flac"
-    cue = window("^Cue$")
-    geo = dict(l.split("=") for l in subprocess.run(["xdotool", "getwindowgeometry", "--shell", cue], capture_output=True, text=True).stdout.split())
-    a, b = D.js(CELL + """const c=cell('Format flac'); c.scrollIntoView({block:'center'}); await sleep(400); const m=r=>[r.left+r.width/2,r.top+r.height/2];
-      const row=[...document.querySelectorAll('#tree-rows .trow')].find(r=>/^UI\\b/.test(r.textContent.trim())); return [m(cell('Format flac').querySelector('.screen').getBoundingClientRect()),m(row.getBoundingClientRect())]""")
-    ox, oy = int(geo["X"]), int(geo["Y"])
-    xdo("mousemove", int(ox + a[0]), int(oy + a[1]))
-    time.sleep(0.3)
-    xdo("mousedown", 1)
-    for i in range(1, 31):
-        xdo("mousemove", int(ox + a[0] + (b[0] - a[0]) * i / 30), int(oy + a[1] + (b[1] - a[1]) * i / 30))
-        time.sleep(0.04)
-    time.sleep(0.5)
-    xdo("mouseup", 1)
+    carry(spots["Format flac"], spots["folder SFX/UI"], "4d-tree")
     wait_for(dst.exists, "the file in UI", 8)
     need(not src.exists(), "the file is still in the old folder")
 
@@ -348,19 +389,24 @@ def main():
     step("app starts and lists the library", lambda: (D.open(app), t_starts())[1])
     if results[-1][0]:
         step("media loading, for information", t_media_probe)
+        watch_players()
         step("nothing plays at first", t_silence)
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
         step("shows images and videos", t_video)
-        step("drags into another app", t_drag("Boom Cinematic Deep", HOME / "library/SFX/Impacts/Boom Cinematic Deep.wav"))
-        step("drags a name with odd characters", t_drag("100% Boom #2 é", HOME / "library/SFX/100% Boom #2 é.wav"))
-        step("drags onto a folder in the tree", t_drag_tree)
         step("moves with the folder list", t_move)
         step("shows new files by itself", t_live)
         step("cuts, plays and exports", t_editor)
         step("extracts the sound of a video", t_extract)
         step("moves to the trash", t_trash)
         step("writes the index files", t_index)
+        step("finds the tiles for the mouse tests", find_spots)
+        step("starts normally", lambda: start_plain(app))
+        step("plays on a real click", t_click)
+        step("drags into another app", t_drag("Boom Cinematic Deep", HOME / "library/SFX/Impacts/Boom Cinematic Deep.wav", "4b-drag"))
+        step("drags a name with odd characters", t_drag("100% Boom #2 é", HOME / "library/SFX/Impacts/100% Boom #2 é.wav", "4c-drag"))
+        step("drags onto a folder in the tree", t_drag_tree)
+        subprocess.run(["pkill", "-f", str(HOME)])
         step("first run and install", lambda: t_setup(app))
     ok = all(r[0] for r in results)
     (OUT / "results.txt").write_text("\n".join(f"{'PASS' if p else 'FAIL'}  {n}  |  {note}" for p, n, note in results) + "\n")

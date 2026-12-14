@@ -252,6 +252,8 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .roots{display:flex;flex-direction:column;gap:6px}
 .root{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;border-radius:3px;background:var(--cut);box-shadow:var(--cut-sh);font-size:12px}
 .root .p{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+/* cut off at the front; the invisible mark keeps a leading slash in its place */
+.root .p::before{content:'\200E'}
 .root .sec{flex:none;font:600 9px var(--mono);letter-spacing:.1em;color:var(--print)}
 .root.missing .p{color:var(--print);text-decoration:line-through}
 .root button{flex:none;width:24px;height:22px;padding:0;border:0;border-radius:2px;background:transparent;color:var(--print)}
