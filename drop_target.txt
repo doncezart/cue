@@ -1,0 +1,3 @@
+READY
+ASKED text/uri-list 1
+DROPPED file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/100%25%20Boom%20%232%20%C3%A9.wav

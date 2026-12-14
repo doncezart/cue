@@ -1,0 +1,31 @@
+PASS  sound device  |  ['pulse-null'] module-null-sink 19 
+PASS  app starts and lists the library  |  13 tiles, Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15
+PASS  media loading, for information  |  {"mp3": {"blob": "ok 1.65s", "direct": "error 4"}, "wav": {"blob": "ok 2.40s", "direct": "error 4"}, "mp4": {"blob": "ok 3.00s", "direct": "error 4"}}
+PASS  freezes of a plain player, for information  |  of 12 each: {'from the start': 6, 'from the middle': 10}
+PASS  nothing plays at first  |  
+PASS  plays Boom Cinematic Deep  |  level 9139, 2 players so far
+PASS  plays 100% Boom #2 é  |  level 8586, 2 players so far
+PASS  plays Format mp3  |  level 4367, 2 players so far
+PASS  plays Format flac  |  level 4582, 2 players so far
+PASS  plays Format ogg  |  level 4506, 2 players so far
+PASS  plays Format m4a  |  level 4536, 2 players so far
+PASS  plays Format aiff  |  level 4584, 2 players so far
+PASS  plays Riser Short (audio-only)  |  level 1062, 2 players so far
+PASS  shows images and videos  |  [["Test Clip MKV", "640x360", ""], ["Test Clip Portrait", "720x1280", ""], ["Test Pattern Clip", "1280x720", ""], ["Fractal Square", 800, ""], ["Fractal Unsorted", 800, ""], ["Gradient Texture", 1920, ""]]
+PASS  plays a video with sound  |  level 1979
+PASS  plays a video in the viewer  |  level 2756, at [1.360999, False]
+PASS  moves with the folder list  |  
+PASS  shows new files by itself  |  
+PASS  cuts, plays and exports  |  2 parts, level 2031
+PASS  extracts the sound of a video  |  Test Pattern Clip.wav
+PASS  moves to the trash  |  
+PASS  writes the index files  |  
+PASS  finds the tiles for the mouse tests  |  40
+PASS  starts normally  |  
+PASS  plays on a real click  |  level 7219
+PASS  drags into another app  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/Boom%20Cinematic%20Deep.wav
+PASS  drags a name with odd characters  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/100%25%20Boom%20%232%20%C3%A9.wav
+PASS  plays on a click right after a drag  |  level 6997
+PASS  drags onto a folder in the tree  |  
+PASS  the first sound after a start  |  level 9130 from 66157 samples, Sink Input #95 Corked: yes Mute: no Volume: mono: 65536 / 100% Sink Input #99 Corked: no Mute: no Volume: mono: 65536 / 100%, ['81 0.02', '161 0.10', '242 0.18', '323 0.26', '403 0.34', '483 0.43', '566 0.51', '647 0.59', '728 0.67', '808 0.75', '888 0.83', '969 0.91', '1049 0.99', '1131 1.07', '1211 1.15', '1291 1.23', '1372 1.31', '1453 1.39']
+PASS  first run and install  |  /home/runner/.local/share/Cue
