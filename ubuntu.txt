@@ -1,0 +1,12 @@
+total 148716
+drwxr-xr-x  2 runner runner      4096 Dec 14 15:35 .
+drwxr-xr-x 13 runner runner      4096 Dec 14 15:36 ..
+-rwxr-xr-x  1 runner runner 139028984 Dec 14 15:35 Cue.AppImage
+-rw-r--r--  1 runner runner  10882368 Dec 14 15:35 cue
+-rw-r--r--  1 runner runner   2363320 Dec 14 15:35 tauri-driver
+out/Cue.AppImage: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, BuildID[sha1]=ef655b05ac26feebfd3bc24ec7ccb30389cefc33, stripped
+ii  fuse-overlayfs                       1.13-1                                           amd64        implementation of overlay+shiftfs in FUSE for rootless containers
+ii  fuse3                                3.14.0-5build1                                   amd64        Filesystem in Userspace (3.x version)
+ii  gir1.2-webkit-6.0:amd64              2.52.6-0ubuntu0.24.04.2                          amd64        Web content engine library for GTK - GObject introspection data
+ii  libfuse3-3:amd64                     3.14.0-5build1                                   amd64        Filesystem in Userspace (library) (3.x version)
+ii  libwebkitgtk-6.0-4:amd64             2.52.6-0ubuntu0.24.04.2                          amd64        Web content engine library for GTK
