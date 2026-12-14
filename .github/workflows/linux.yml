@@ -102,7 +102,7 @@ jobs:
           git -c user.name=ci -c user.email=ci@localhost commit -qm "${{ github.sha }}" || exit 0
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:$REF"
 
-  # Does the AppImage open on a computer where nothing was installed for it?
+  # Does the AppImage open on a computer with just a desktop (GNOME) and nothing installed for Cue?
   clean:
     needs: build
     runs-on: ubuntu-24.04
@@ -116,7 +116,7 @@ jobs:
       - name: Ubuntu
         run: |
           sudo apt-get -o Acquire::Retries=5 update -q
-          sudo apt-get -o Acquire::Retries=5 install -qy --no-install-recommends xvfb xdotool imagemagick
+          sudo apt-get -o Acquire::Retries=5 install -qy --no-install-recommends gnome-shell xvfb xdotool imagemagick
           sudo apt-get remove -qy "libfuse2*" "libwebkit2gtk*" || true
           mkdir -p results
           chmod +x out/Cue.AppImage
@@ -126,7 +126,7 @@ jobs:
         if: always()
         run: |
           docker run --rm -e APPIMAGE_EXTRACT_AND_RUN=1 -v "$PWD:/w" -w /w fedora:latest bash -c '
-            dnf -qy install xorg-x11-server-Xvfb xdotool ImageMagick procps-ng mesa-libEGL mesa-libGL mesa-libgbm xorg-x11-xauth >/dev/null
+            dnf -qy install gnome-shell xorg-x11-server-Xvfb xdotool ImageMagick procps-ng xorg-x11-xauth >/dev/null
             cat /etc/fedora-release
             xvfb-run -a -s "-screen 0 1280x800x24" bash tests/linux/opens.sh out/Cue.AppImage results/fedora'
       - name: Keep the results
