@@ -84,9 +84,14 @@ jobs:
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
           # a dummy sound card
-          sudo modprobe snd-dummy || { sudo apt-get -o Acquire::Retries=5 install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe snd-dummy; } || true
-          sudo chmod -R a+rw /dev/snd || true
-          cat /proc/asound/cards || true
+          mkdir -p results
+          {
+            uname -r
+            sudo modprobe snd-dummy || { sudo apt-get -o Acquire::Retries=5 install -qy "linux-modules-extra-$(uname -r)"; sudo modprobe snd-dummy; }
+            sudo chmod -R a+rw /dev/snd
+            ls -l /dev/snd
+            cat /proc/asound/cards
+          } > results/sound-card.txt 2>&1 || true
       - name: Use the app
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)

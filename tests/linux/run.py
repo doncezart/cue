@@ -169,6 +169,11 @@ def inputs():
     return re.findall(r"(Sink Input #\d+|Corked: \w+|Mute: \w+|Volume: [^/]*/ *\d+%)", text)
 
 
+def follow(seconds=6):
+    """Positions of every player over the next seconds: does a frozen one come back?"""
+    return D.js("""const o=[];const t0=performance.now();while(performance.now()-t0<a[0]*1000){o.push(Math.round(performance.now()-t0)+': '+window.__m.filter(m=>m.src).map(m=>m.currentTime.toFixed(2)+(m.paused?'p':'')).join(' '));await new Promise(r=>setTimeout(r,250))}return o""", seconds)
+
+
 def sound_state():
     """What the page and the sound server say, and whether another program can be heard."""
     page = D.js("return window.__m.map(m=>[m.tagName,m.currentTime,m.duration,m.paused,m.muted,m.volume,m.readyState,m.networkState,m.error&&m.error.message])")
@@ -262,7 +267,7 @@ def t_editor():
     D.shot("3-editor")
     D.js("document.getElementById('ed-play').click()")
     v = loudness(1.2)
-    state = "" if v > 50 else sound_state()
+    state = "" if v > 50 else f"{loudness.samples} samples, {follow()} {sound_state()}"
     D.js("document.getElementById('ed-export').click()")
     out = HOME / "library/SFX/Impacts"
     wait_for(lambda: len(list(out.glob("Boom Cinematic Deep 0*.wav"))) == 2, "two exported parts")
@@ -451,7 +456,10 @@ def main():
     # A dummy sound card keeps time like a real one; PulseAudio's own null sink stalls for seconds.
     card = Path("/proc/asound/Dummy").exists() and sys.argv[3:] != ["pipewire"]
     sink = ["module-alsa-sink", "device=hw:Dummy,0"] if card else ["module-null-sink"]
-    print("sound card:", sink, subprocess.run(["pactl", "load-module", *sink, "sink_name=cue"], capture_output=True, text=True), flush=True)
+    r = subprocess.run(["pactl", "load-module", *sink, "sink_name=cue"], capture_output=True, text=True)
+    if r.returncode and card:
+        sink, r = ["module-null-sink"], subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cue"], capture_output=True, text=True)
+    results.append((True, "sound device", f"{sys.argv[3:]} {sink} {r.stdout.strip()} {r.stderr.strip()}"))
     subprocess.run(["pactl", "set-default-sink", "cue"], check=False)
     start(["openbox"])
     start(["tauri-driver"])
