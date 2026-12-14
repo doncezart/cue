@@ -1,0 +1,13 @@
+
+(cue:4855): dbind-WARNING **: 09:46:19.200: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+0:00:00.010385488  4902 0x55c31597a2c0 WARN            webkitcommon GStreamerCommon.cpp:1071:isGStreamerPluginAvailable: Plugin subenc not found. Please check your GStreamer installation
+WebKit wasn't able to find a WebVTT encoder. Subtitles handling will be degraded unless gst-plugins-bad is installed.
+0:00:00.010473238  4902 0x55c31597a2c0 WARN     GST_ELEMENT_FACTORY gstelementfactory.c:701:gst_element_factory_make_with_properties: no such element factory "fakevideosink"!
+GStreamer element fakevideosink not found. Please install it
+0:00:00.027874761  4902 0x55c315993120 WARN                  queue2 gstqueue2.c:2444:gst_queue2_locked_enqueue:<queue2-0> custom-downstream-sticky event can't be added to temp file: custom-downstream-sticky event: 0x55c3174aa110, time 99:99:99.999999999, seq-num 70, http-headers, uri=(string)blob:tauri://localhost/ea9c95c2-8805-48e3-a284-2593294b8414, http-status-code=(uint)200, request-headers=(structure)"request-headers\,\ Referer\=\(string\)\"\"\,\ Connection\=\(string\)close\,\ Icy-Metadata\=\(string\)1\;", response-headers=(structure)"response-headers\,\ Content-Type\=\(string\)audio/x-wav\,\ Content-Length\=\(guint64\)211724\,\ Referrer-Policy\=\(string\)strict-origin-when-cross-origin\;";
+0:00:00.085692055  4902 0x55c31747baa0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps
+0:00:00.086966976  4902 0x55c31747b9e0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps
+0:00:00.087905138  4902 0x55c31747b9e0 WARN         audio-resampler audio-resampler.c:274:convert_taps_gint16_c: can't find exact taps
+0:00:14.780477799  4902 0x55c316730190 WARN                   pulse pulsesink.c:703:gst_pulsering_stream_underflow_cb:<autoaudiosink0-actual-sink-pulse> Got underflow
+0:00:14.784962327  4902 0x55c316730190 WARN                   pulse pulsesink.c:703:gst_pulsering_stream_underflow_cb:<autoaudiosink0-actual-sink-pulse> Got underflow
+0:00:17.135001569  4902 0x55c316730190 WARN                   pulse pulsesink.c:703:gst_pulsering_stream_underflow_cb:<autoaudiosink0-actual-sink-pulse> Got underflow

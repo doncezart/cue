@@ -1,0 +1,26 @@
+PASS  app starts and lists the library  |  13 tiles, Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15
+PASS  media loading, for information  |  {"mp3": {"blob": "ok 1.65s", "direct": "error 4"}, "wav": {"blob": "ok 2.40s", "direct": "error 4"}, "mp4": {"blob": "ok 3.00s", "direct": "error 4"}}
+PASS  nothing plays at first  |  
+PASS  plays Boom Cinematic Deep  |  level 8928
+PASS  plays 100% Boom #2 é  |  level 8760
+PASS  plays Format mp3  |  level 4381
+PASS  plays Format flac  |  level 4588
+PASS  plays Format ogg  |  level 4522
+PASS  plays Format m4a  |  level 4465
+PASS  plays Format aiff  |  level 4499
+PASS  plays Riser Short (audio-only)  |  level 1044
+PASS  shows images and videos  |  [["Test Clip MKV", "640x360", ""], ["Test Clip Portrait", "720x1280", ""], ["Test Pattern Clip", "1280x720", ""], ["Fractal Square", 800, ""], ["Fractal Unsorted", 800, ""], ["Gradient Texture", 1920, ""]]
+PASS  moves with the folder list  |  
+PASS  shows new files by itself  |  
+FAIL  cuts, plays and exports  |  AssertionError: parts exported, but playback in the editor is silent: {"page": [["AUDIO", 1.577268, 2.5, true, false, 1, 4, 1, null], ["AUDIO", 0.96, 2.4, false, false, 1, 4, 1, null]], "sinks": "1\tcue\tmodule-null-sink.c\ts16le 2ch 44100Hz\tRUNNING", "inputs": ["Sink Input #21", "Corked: yes", "Mute: no", "application.name = \"cue\"", "Sink Input #24", "Corked: yes", "Mute: yes", "application.name = \"cue\"", "Sink Input #25", "Corked: yes", "Mute: yes", "application.name = \"cue\"", "Sink Input #27", "Corked: no", "Mute: no", "application.name = \"cue\""], "paplay level": 5445}
+PASS  extracts the sound of a video  |  Test Pattern Clip.wav
+PASS  moves to the trash  |  
+PASS  writes the index files  |  
+PASS  finds the tiles for the mouse tests  |  40
+PASS  starts normally  |  
+FAIL  plays on a real click  |  AssertionError: silent (level 0.0)
+PASS  drags into another app  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/Boom%20Cinematic%20Deep.wav
+PASS  drags a name with odd characters  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/100%25%20Boom%20%232%20%C3%A9.wav
+PASS  plays on a click right after a drag  |  level 6843
+PASS  drags onto a folder in the tree  |  
+PASS  first run and install  |  /home/runner/.local/share/Cue
