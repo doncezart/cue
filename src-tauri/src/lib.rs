@@ -106,22 +106,16 @@ fn start_drag(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
     let w = window.clone();
     window
         .run_on_main_thread(move || {
-            let icon = drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec());
+            let icon = include_bytes!("../icons/drag.png");
             let w2 = w.clone();
-            #[cfg(windows)]
-            let source = &w;
-            // The drag library wants the GTK window, and puts the paths into file:// addresses as they
-            // are: names with spaces or # only work when they are escaped first.
-            #[cfg(target_os = "linux")]
-            let gtk = match w.gtk_window() {
-                Ok(g) => g,
-                Err(e) => return eprintln!("drag failed: {e}"),
-            };
-            #[cfg(target_os = "linux")]
-            let (source, files) = (&gtk, files.iter().map(|p| PathBuf::from(platform::escape(p))).collect::<Vec<_>>());
-            if let Err(e) = drag::start_drag(source, drag::DragItem::Files(files), icon, move |_result, _cursor| {
+            let done = move || {
                 let _ = w2.emit("drag-end", ());
-            }, drag::Options::default()) {
+            };
+            #[cfg(windows)]
+            let started = drag::start_drag(&w, drag::DragItem::Files(files), drag::Image::Raw(icon.to_vec()), move |_, _| done(), drag::Options::default()).map_err(|e| e.to_string());
+            #[cfg(target_os = "linux")]
+            let started = platform::start_drag(&w, &files, icon, done);
+            if let Err(e) = started {
                 eprintln!("drag failed: {e}");
             }
         })

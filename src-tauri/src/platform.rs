@@ -48,9 +48,8 @@ pub fn file_uri(p: &Path) -> String {
     format!("file://{}", escape(p))
 }
 
-/// The path with every byte outside the plain URL characters written as %XX.
 #[cfg_attr(windows, allow(dead_code))]
-pub fn escape(p: &Path) -> String {
+fn escape(p: &Path) -> String {
     let mut out = String::new();
     for b in p.to_string_lossy().bytes() {
         if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
@@ -60,6 +59,69 @@ pub fn escape(p: &Path) -> String {
         }
     }
     out
+}
+
+/// Drag files into other apps. The `drag` library drops its file list the moment the mouse is
+/// released, before most apps have asked for it, so this keeps the list until GTK says the drag is over.
+#[cfg(target_os = "linux")]
+pub fn start_drag(window: &tauri::WebviewWindow, files: &[PathBuf], icon: &[u8], done: impl Fn() + 'static) -> Result<(), String> {
+    use gtk::{gdk, gdk_pixbuf::prelude::PixbufLoaderExt, prelude::*};
+    use std::{cell::RefCell, rc::Rc};
+
+    let win = window.gtk_window().map_err(|e| e.to_string())?;
+    let targets = gtk::TargetList::new(&[]);
+    targets.add_uri_targets(0);
+    let uris: Vec<String> = files.iter().map(|p| file_uri(p)).collect();
+
+    let handlers = Rc::new(RefCell::new(Vec::new()));
+    let get = win.connect_drag_data_get(move |_, _, data, _, _| {
+        data.set_uris(&uris.iter().map(String::as_str).collect::<Vec<_>>());
+    });
+    let (h, webview) = (handlers.clone(), window.clone());
+    let end = win.connect_drag_end(move |w, _| {
+        for id in h.take() {
+            w.disconnect(id);
+        }
+        release_button(&webview);
+        done();
+    });
+    handlers.borrow_mut().extend([get, end]);
+
+    let Some(ctx) = win.drag_begin_with_coordinates(&targets, gdk::DragAction::COPY, 1, None, -1, -1) else {
+        for id in handlers.take() {
+            win.disconnect(id);
+        }
+        return Err("GTK did not start the drag".into());
+    };
+    let loader = gtk::gdk_pixbuf::PixbufLoader::new();
+    if loader.write(icon).is_ok() && loader.close().is_ok() {
+        if let Some(pic) = loader.pixbuf() {
+            ctx.drag_set_icon_pixbuf(&pic, -8, -8);
+        }
+    }
+    Ok(())
+}
+
+/// The web page never sees the mouse button go up after a drag, and would ignore the next click.
+#[cfg(target_os = "linux")]
+fn release_button(window: &tauri::WebviewWindow) {
+    use gtk::{gdk, glib::translate::*, prelude::*};
+    let _ = window.with_webview(|w| {
+        let view = w.inner();
+        let (Some(win), Some(mouse)) = (view.window(), view.display().default_seat().and_then(|s| s.pointer())) else { return };
+        let mut ev = gdk::Event::new(gdk::EventType::ButtonRelease);
+        ev.set_device(Some(&mouse));
+        // Safety: the event was made as a button event just above; it owns the window reference it gets.
+        unsafe {
+            let p: *mut gdk::ffi::GdkEvent = ev.to_glib_none_mut().0;
+            let b = &mut *(p as *mut gdk::ffi::GdkEventButton);
+            b.window = win.to_glib_full();
+            b.button = 1;
+            b.state = gdk::ffi::GDK_BUTTON1_MASK;
+            (b.x, b.y) = (-1.0, -1.0);
+        }
+        view.event(&ev);
+    });
 }
 
 /// Other programs must not inherit the libraries an AppImage brings for itself.

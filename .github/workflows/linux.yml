@@ -36,7 +36,12 @@ jobs:
       - name: Build
         run: |
           npm ci
-          npm run release
+          set -o pipefail
+          npm run release 2>&1 | tee build.log || {
+            # Show the first errors on the run's page too
+            echo "::error::$(grep -A14 -E '^error' build.log | head -90 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
+            exit 1
+          }
           mkdir -p out
           cp src-tauri/target/release/bundle/appimage/*.AppImage out/Cue.AppImage
           cp src-tauri/target/release/cue out/cue
@@ -71,6 +76,9 @@ jobs:
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
       - name: Use the app
+        env:
+          GST_DEBUG: "2"
+          GST_DEBUG_NO_COLOR: "1"
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" /usr/bin/python3 tests/linux/run.py "out/${{ matrix.app }}" results
       - name: Keep the results
         if: always()

@@ -71,7 +71,7 @@ class Driver:
     def open(self, app):
         caps = {"capabilities": {"alwaysMatch": {"tauri:options": {"application": str(app)}}}}
         self.sid = "/session/" + self.call("POST", "/session", caps)["sessionId"]
-        self.call("POST", self.sid + "/timeouts", {"script": 60000})
+        self.call("POST", self.sid + "/timeouts", {"script": 85000})
 
     def js(self, code, *args):
         """Run async code in the page; `return` gives the result back."""
@@ -237,6 +237,35 @@ def t_extract():
     return Path(out).name
 
 
+LAB = """
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms)); const once=(m,e)=>new Promise(r=>{m.addEventListener(e,r,{once:true});setTimeout(r,3000)});
+  const raw=await Promise.all(a[1].map(async p=>(await fetch(window.__TAURI__.core.convertFileSrc(p))).blob())), urls=raw.map(b=>URL.createObjectURL(b));
+  const moved=async m=>{await sleep(450);const t=m.currentTime;await sleep(250);return m.currentTime>t||m.ended};
+  const out={n:0,stuck:0,late:[],fix:{}}; let el=new Audio(), ctx, node;
+  for(let i=0;i<14;i++){ const u=urls[i%urls.length]; const t0=performance.now(); let live=el;
+    if(a[0]==='same'||a[0]==='same+seek'){el.pause();el.src=u;if(a[0]!=='same')el.currentTime=0.5;await el.play()}
+    if(a[0]==='canplay'){el.pause();el.src=u;await once(el,'canplaythrough');await el.play()}
+    if(a[0]==='seeked'){el.pause();el.src=u;await once(el,'loadeddata');el.currentTime=0.5;await once(el,'seeked');await el.play()}
+    if(a[0]==='fresh'){el.pause();el.removeAttribute('src');el.load();el=new Audio(u);await el.play();live=el}
+    if(a[0]==='webaudio'){ctx=ctx||new AudioContext();await ctx.resume();if(node)node.stop();const b=await ctx.decodeAudioData(await raw[i%raw.length].arrayBuffer());node=ctx.createBufferSource();node.buffer=b;node.connect(ctx.destination);node.start();live=ctx}
+    out.late.push(Math.round(performance.now()-t0)); out.n++;
+    if(!await moved(live)){out.stuck++;
+      if(a[0]==='webaudio')continue;
+      for(const [k,f] of [['pause+play',async()=>{live.pause();await live.play()}],['nudge',async()=>{live.currentTime=live.currentTime+0.01}],['load+play',async()=>{live.load();await live.play()}],['src+play',async()=>{live.src=u;await live.play()}]]){
+        await f(); if(await moved(live)){out.fix[k]=(out.fix[k]||0)+1;break} }}
+  }
+  el.pause(); if(node)node.stop(); if(ctx)await ctx.close(); return out;"""
+
+
+def t_lab(way):
+    def go():
+        files = [str(HOME / "library/SFX" / f) for f in ("Impacts/Boom Cinematic Deep.wav", "Format mp3.mp3", "Format m4a.m4a", "Format ogg.ogg", "Format aiff.aiff")][:4]
+        r = D.js(LAB, way, files)
+        need(r["stuck"] == 0, json.dumps(r))
+        return json.dumps(r)
+    return go
+
+
 def t_index():
     f = HOME / "library/LIBRARY.md"
     wait_for(f.exists, "LIBRARY.md")
@@ -286,8 +315,11 @@ def start_plain(app):
 
 def t_click():
     x, y = spots["play Boom Cinematic Deep"]
-    xdo("mousemove", int(x), int(y), "click", 1)
+    xdo("mousemove", int(x), int(y))
+    time.sleep(0.3)
+    xdo("click", 1)
     v = loudness(1.5)
+    grab("4a-click")
     need(v > 50, f"silent (level {v:.1f})")
     return f"level {v:.0f}"
 
@@ -390,6 +422,9 @@ def main():
     if results[-1][0]:
         step("media loading, for information", t_media_probe)
         watch_players()
+        for way in ("same", "canplay", "fresh", "same+seek", "seeked", "webaudio"):
+            step("lab: " + way, t_lab(way))
+        time.sleep(1)
         step("nothing plays at first", t_silence)
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
@@ -405,6 +440,7 @@ def main():
         step("plays on a real click", t_click)
         step("drags into another app", t_drag("Boom Cinematic Deep", HOME / "library/SFX/Impacts/Boom Cinematic Deep.wav", "4b-drag"))
         step("drags a name with odd characters", t_drag("100% Boom #2 é", HOME / "library/SFX/Impacts/100% Boom #2 é.wav", "4c-drag"))
+        step("plays on a click right after a drag", t_click)
         step("drags onto a folder in the tree", t_drag_tree)
         subprocess.run(["pkill", "-f", str(HOME)])
         step("first run and install", lambda: t_setup(app))

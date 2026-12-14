@@ -13,6 +13,7 @@ win.drag_dest_add_uri_targets()
 
 
 def received(_w, _ctx, _x, _y, data, _info, _time):
+    print("ASKED", data.get_data_type(), len(data.get_uris()), flush=True)
     for uri in data.get_uris():
         print("DROPPED " + uri, flush=True)
 
