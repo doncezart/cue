@@ -2,11 +2,12 @@
 and drags a file into another window. Needs tauri-driver, WebKitWebDriver, xdotool, openbox,
 pulseaudio and python3-gi, and a display (xvfb-run).
 
-    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results> [pulse|pulse-null|pipewire]
+    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results> [pulse|pipewire]
 """
 import array
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -154,36 +155,21 @@ def stop():
     time.sleep(0.3)
 
 
-def t_freezes():
-    """How often does a plain player freeze here, without Cue's remedy? Only for information."""
-    D.js("""const L=window.__f={el:new Audio(),u:URL.createObjectURL(await(await fetch(window.__TAURI__.core.convertFileSrc(a[0]))).blob())};""", str(HOME / "library/SFX/Format mp3.mp3"))
-    frozen = {"from the start": 0, "from the middle": 0}
-    for i in range(24):
-        time.sleep([0.3, 2, 6][i // 2 % 3])
-        way = list(frozen)[i % 2]
-        frozen[way] += D.js("""const f=window.__f,m=f.el,s=ms=>new Promise(r=>setTimeout(r,ms));m.src=f.u;if(a[0])m.currentTime=0.4;await m.play();await s(700);const t=m.currentTime;await s(300);const z=m.currentTime===t;m.pause();return z?1:0""", i % 2)
-    return f"of 12 each: {frozen}"
-
-
 def t_silence():
     v = loudness()
     need(v < 5, f"the recorder already hears {v:.0f}")
 
 
 def watch_players():
-    """Remember every player the page starts, so a silent one can be described."""
-    D.js("""if(!window.__m){window.__m=[];const p=HTMLMediaElement.prototype.play;
+    """Remember what the sound player reports and every video the page starts, so silence can be described."""
+    D.js("""if(!window.__s){window.__s=[];await window.__TAURI__.event.listen('sound',e=>window.__s.push({t:Date.now(),...e.payload}))}
+      if(!window.__m){window.__m=[];const p=HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play=function(){if(!window.__m.includes(this))window.__m.push(this);return p.call(this)}}""")
 
 
 def inputs():
     text = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True).stdout
     return re.findall(r"(Sink Input #\d+|Corked: \w+|Mute: \w+|Volume: [^/]*/ *\d+%)", text)
-
-
-def follow(seconds=6):
-    """Positions of every player over the next seconds: does a frozen one come back?"""
-    return D.js("""const o=[];const t0=performance.now();while(performance.now()-t0<a[0]*1000){o.push(Math.round(performance.now()-t0)+': '+window.__m.filter(m=>m.src).map(m=>m.currentTime.toFixed(2)+(m.paused?'p':'')).join(' '));await new Promise(r=>setTimeout(r,250))}return o""", seconds)
 
 
 def sound_state():
@@ -195,7 +181,7 @@ def sound_state():
     other = subprocess.Popen(["paplay", str(HOME / "library/SFX/Whooshes/Long/Whoosh Pass By Deep.wav")])
     heard = loudness(1)
     other.kill()
-    return json.dumps({"page": page, "sinks": run("pactl", "list", "short", "sinks").strip(), "inputs": inputs(), "paplay level": round(heard)})
+    return json.dumps({"sounds": D.js("return window.__s.slice(-6)"), "videos": page, "sinks": run("pactl", "list", "short", "sinks").strip(), "inputs": inputs(), "paplay level": round(heard)})
 
 
 def t_sound(name):
@@ -205,7 +191,7 @@ def t_sound(name):
         state = "" if v > 50 else sound_state()
         stop()
         need(v > 50, f"silent ({loudness.samples} samples): {state}")
-        return f"level {v:.0f}, {D.js('return window.__m.length')} players so far"
+        return f"level {v:.0f}, at {D.js('return (window.__s.at(-1)||{}).pos')} s"
     return go
 
 
@@ -278,18 +264,106 @@ def t_editor():
       document.getElementById('ed-split').click(); await sleep(500)""")
     D.shot("3-editor")
     D.js("document.getElementById('ed-play').click()")
-    v, late = loudness(1.2), ""
-    if v <= 50:
-        # Known on PulseAudio: the player freezes now and then and Cue replaces it, so the sound comes late.
-        v, late = loudness(2.5), ", LATE: silent for the first 1.2 s"
-    state = "" if v > 50 else f"{loudness.samples} samples, {follow()} {sound_state()}"
+    v = loudness(1.2)
+    state = "" if v > 50 else f"{loudness.samples} samples, {sound_state()}"
     D.js("document.getElementById('ed-export').click()")
     out = HOME / "library/SFX/Impacts"
     wait_for(lambda: len(list(out.glob("Boom Cinematic Deep 0*.wav"))) == 2, "two exported parts")
     time.sleep(0.5)
     D.js("if(!document.getElementById('ed').hidden){document.getElementById('ed-close').click();document.getElementById('ed-close').click()}")
     need(v > 50, f"parts exported, but playback in the editor is silent: {state}")
-    return f"2 parts, level {v:.0f}{late}"
+    return f"2 parts, level {v:.0f}"
+
+
+def heard_at(t0, within):
+    """Milliseconds from t0 until the stand-in sound card got sound (only with PulseAudio)."""
+    hits = [float(x) * 1000 for x in (OUT / "onsets.txt").read_text().split()]
+    return next((round(h - t0) for h in hits if t0 - 5 <= h <= t0 + within), None)
+
+
+class Busy:
+    """Twice as many busy programs as the computer has cores."""
+
+    def __enter__(self):
+        self.p = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(2 * (os.cpu_count() or 2))]
+
+    def __exit__(self, *_):
+        for p in self.p:
+            p.kill()
+
+
+def verdict(rows):
+    """Every try has to move on and, where that can be measured, reach the sound card within 0.6 s."""
+    stuck = [r for r in rows if not r["moved"]]
+    card = (OUT / "onsets.txt").exists()
+    ms = [heard_at(r["t"], 600) for r in rows] if card else []
+    silent = [r for r, m in zip(rows, ms) if m is None]
+    good = sorted(m for m in ms if m is not None)
+    note = f"{len(rows)} tries, {len(stuck)} stuck, " + (f"{len(silent)} silent, heard after {good[len(good) // 2]} ms, slowest {good[-1]} ms" if good else "sound card not measured")
+    need(not stuck and not silent, note + " " + json.dumps((stuck + silent)[:4]))
+    return note
+
+
+# one try: start a sound, see after 0.55 s whether its position moves, stop, and wait until it is quiet
+TRY = """const sleep=ms=>new Promise(r=>setTimeout(r,ms)), rows=[];
+  const attempt=async(what,go,end,i)=>{const n=window.__s.length,t=Date.now();go();await sleep(550);
+    const p=window.__s.slice(n).filter(x=>x.what==='pos').map(x=>x.pos);
+    rows.push({t,what,moved:p.length>2&&p.at(-1)-p[0]>.1,pos:p.slice(-2),last:window.__s.at(-1)});end();await sleep(i%25===24?6000:300+i*37%200)};"""
+
+
+def t_many_grid():
+    """200 sounds from the grid on a busy computer."""
+    rows = []
+    with Busy():
+        for part in range(4):
+            rows += D.js(TRY + CELL.replace("const sleep=ms=>new Promise(r=>setTimeout(r,ms));", "") + """
+              const list=['Boom Cinematic Deep','Format mp3','Format flac','Format ogg','Format m4a','Format aiff'];
+              for(let i=0;i<50;i++){const n=list[(i*5+a[0])%list.length],b=cell(n).querySelector('.pkey');
+                await attempt(n,()=>b.click(),()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})),i)}
+              return rows""", part)
+    return verdict(rows)
+
+
+def t_many_editor():
+    """100 starts from different places in the editor on a busy computer: the jump and play that used to freeze."""
+    D.js(CELL + """const c=cell('Boom Cinematic Deep'); c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300})); await sleep(200);
+      document.querySelector('#ctx [data-a=edit]').click(); await sleep(1500)""")
+    rows = []
+    with Busy():
+        for part in range(2):
+            rows += D.js(TRY + """const w=document.getElementById('ed-wave'),b=document.getElementById('ed-play');
+              for(let i=0;i<50;i++){const r=w.getBoundingClientRect(),f=.05+.5*((i*7+a[0])%11)/11,o={bubbles:true,button:0,buttons:1,pointerId:1,clientX:r.left+r.width*f,clientY:r.top+r.height*.8};
+                try{w.dispatchEvent(new PointerEvent('pointerdown',o));w.dispatchEvent(new PointerEvent('pointerup',o))}catch(e){}
+                await attempt('from '+f.toFixed(2),()=>b.click(),()=>{if(b.classList.contains('on'))b.click()},i)}
+              return rows""", part)
+    D.js("document.getElementById('ed-close').click();if(!document.getElementById('ed').hidden)document.getElementById('ed-close').click()")
+    return verdict(rows)
+
+
+def t_many_videos():
+    """Videos still play in WebKit's own player, which can freeze. How often, and does Cue get them going? For information."""
+    D.js("document.querySelector('[data-mode=vfx]').click()")
+    wait_for(lambda: "Test Pattern Clip" in names(), "the video in the grid")
+    time.sleep(2)
+    out = {}
+    for busy in (False, True):
+        if busy:
+            hold = Busy()
+            hold.__enter__()
+        try:
+            late = D.js(CELL + """const late=[];
+              for(let i=0;i<20;i++){const c=cell('Test Pattern Clip');c.querySelector('.pkey').click();const t=performance.now();let ms=null;
+                while(performance.now()-t<3500){await sleep(25);const v=c.querySelector('video');if(v&&!v.paused&&v.currentTime>.15&&v.currentTime<2.9){ms=Math.round(performance.now()-t-v.currentTime*1000);break}}
+                late.push(ms);document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await sleep(350)}
+              return late""")
+        finally:
+            if busy:
+                hold.__exit__()
+        good = [x for x in late if x is not None]
+        out["busy computer" if busy else "idle computer"] = f"{len(late)} tries, {sum(x > 600 for x in good)} late, {len(late) - len(good)} never"
+    D.js("document.querySelector('[data-mode=sfx]').click()")
+    wait_for(lambda: "Format mp3" in names(), "back in SFX")
+    return json.dumps(out)
 
 
 def t_extract():
@@ -413,10 +487,9 @@ def t_first(app):
     wait_for(lambda: "Boom Cinematic Deep" in (names() or []), "the sounds")
     time.sleep(4)
     watch_players()
-    D.js(CELL + """window.__t=[];const t0=performance.now();setInterval(()=>{if(window.__t.length<25)window.__t.push([Math.round(performance.now()-t0),...window.__m.map(m=>m.currentTime.toFixed(2)+(m.paused?'p':'')+(m.muted?'m':''))].join(' '))},80);
-      cell('Boom Cinematic Deep').querySelector('.pkey').click()""")
+    t0 = D.js(CELL + "const t=Date.now();cell('Boom Cinematic Deep').querySelector('.pkey').click();return t")
     v = loudness(1.5)
-    note = f"level {v:.0f} from {loudness.samples} samples, {' '.join(inputs())}, {D.js('return window.__t')}"
+    note = f"level {v:.0f} from {loudness.samples} samples, {' '.join(inputs())}, {D.js("return window.__s.slice(0,12).map(x=>(x.t-a[0])+' ms: '+x.pos.toFixed(2))", t0)}"
     D.call("DELETE", D.sid)
     need(v > 50, note)
     return note
@@ -468,8 +541,8 @@ def main():
             time.sleep(1.5)
     else:
         subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
-    # GitHub's machines have no sound card. PulseAudio's null sink works in blocks of up to two seconds and
-    # stalls when sounds come and go, so "pulse" gets a pipe that is emptied at the speed of a real card.
+    # GitHub's machines have no sound card. PulseAudio's null sink works in blocks of up to two seconds, so
+    # "pulse" gets a pipe that is emptied at the speed of a real card, and notes when sound arrives.
     if sys.argv[3:] == ["pulse"]:
         fifo = Path(tempfile.mkdtemp()) / "speaker"
         sink = ["module-pipe-sink", f"file={fifo}", "format=s16le", "rate=44100", "channels=2"]
@@ -477,7 +550,7 @@ def main():
         sink = ["module-null-sink"]
     r = subprocess.run(["pactl", "load-module", *sink, "sink_name=cue"], capture_output=True, text=True)
     if sys.argv[3:] == ["pulse"]:
-        start([sys.executable, str(ROOT / "tests/linux/speaker.py"), str(fifo)])
+        start([sys.executable, str(ROOT / "tests/linux/speaker.py"), str(fifo), str(OUT / "onsets.txt")])
     results.append((r.returncode == 0, "sound device", f"{sys.argv[3:]} {sink[0]} {r.stdout.strip()} {r.stderr.strip()}"))
     subprocess.run(["pactl", "set-default-sink", "cue"], check=False)
     start(["openbox"])
@@ -487,14 +560,15 @@ def main():
     if results[-1][0]:
         step("media loading, for information", t_media_probe)
         watch_players()
-        step("freezes of a plain player, for information", t_freezes)
-        time.sleep(1)
         step("nothing plays at first", t_silence)
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
         step("shows images and videos", t_video)
         step("plays a video with sound", t_video_sound)
         step("plays a video in the viewer", t_viewer)
+        step("200 sounds on a busy computer", t_many_grid)
+        step("100 editor starts on a busy computer", t_many_editor)
+        step("many videos, for information", t_many_videos)
         step("moves with the folder list", t_move)
         step("shows new files by itself", t_live)
         step("cuts, plays and exports", t_editor)

@@ -33,8 +33,8 @@ jobs:
       - name: Install what the build needs
         run: |
           sudo apt-get -o Acquire::Retries=5 update -q
-          sudo apt-get -o Acquire::Retries=5 install -qy libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file xdg-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-tools
+          sudo apt-get -o Acquire::Retries=5 install -qy libwebkit2gtk-4.1-dev libgstreamer1.0-dev librsvg2-dev libxdo-dev patchelf file xdg-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio gstreamer1.0-tools
       - name: Build
         run: |
           npm ci
@@ -47,6 +47,8 @@ jobs:
           mkdir -p out
           cp src-tauri/target/release/bundle/appimage/*.AppImage out/Cue.AppImage
           cp src-tauri/target/release/cue out/cue
+          # the AppImage has to bring its own sound plugins
+          (cd "$(mktemp -d)" && "$OLDPWD/out/Cue.AppImage" --appimage-extract > /dev/null && find . -name 'libgstpulse*' -o -name 'libgstplayback*' -o -name 'libgstwavparse*' -o -name 'libgstlibav*' | sort | tee /dev/stderr | awk 'END { exit NR < 4 }')
           test -x ~/.cargo/bin/tauri-driver || cargo install tauri-driver --version 2.2.0 --locked
           cp ~/.cargo/bin/tauri-driver out/
           ls -la out
@@ -67,11 +69,8 @@ jobs:
           - { os: ubuntu-24.04, app: cue, sound: pipewire }
           - { os: ubuntu-24.04, app: Cue.AppImage, sound: pipewire }
           - { os: ubuntu-24.04, app: Cue.AppImage, sound: pulse }
-          # for comparison, on a sound device that stalls; doesn't have to pass
-          - { os: ubuntu-24.04, app: Cue.AppImage, sound: pulse-null, optional: true }
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional || false }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

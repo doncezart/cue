@@ -103,14 +103,15 @@ async function mediaUrl(path, stamp) {
   let sum = 0; for (const x of BLOBS.values()) sum += x.size;
   for (const [k, x] of BLOBS) {
     if (sum <= BLOB_MAX) break;
-    if (k === key || A.src === x.url || EA.src === x.url || document.querySelector(`video[src^="${x.url}"]`)) continue;
+    if (k === key || document.querySelector(`video[src^="${x.url}"]`)) continue;
     URL.revokeObjectURL(x.url); BLOBS.delete(k); sum -= x.size;
   }
   return b.url;
 }
 
-// On Linux a player can freeze: it says it plays, but its position stands still, and loading another
-// file into it doesn't help. A new one does. `renew` puts one in its place and resolves once it plays.
+// WebKit's own player can freeze on Linux: it says it plays, but its position stands still, and loading
+// another file into it doesn't help. A new one does. `renew` puts one in its place and resolves once it
+// plays. Only videos still need this.
 function thaw(m, renew, live, left = 3) {
   const at = m.currentTime;
   setTimeout(async () => {
@@ -128,34 +129,65 @@ function unmute(m, live = () => true) {
   setTimeout(() => m.removeEventListener('volumechange', f), 1000);
 }
 const drain = m => { m.pause(); m.removeAttribute('src'); m.load(); };
-function newPlayer() {
-  let el = new Audio(), run = 0;
-  if (!LINUX) return el;
-  const heard = [];
-  const renew = async old => {
-    const at = old.currentTime;
-    el = new Audio();
-    for (const k of ['preload', 'loop', 'volume']) el[k] = old[k];
-    for (const l of heard) { old.removeEventListener(...l); el.addEventListener(...l); }
-    el.src = old.src; if (at) el.currentTime = at;
-    drain(old);
-    unmute(el);
-    await el.play();
-    return el;
+// Sounds don't use WebKit's player on Linux at all: the Rust side plays them (player.rs). This stands
+// in for the parts of an <audio> element that Cue uses. `n` is 0 for the grid and 1 for the editor.
+function soundPlayer(n) {
+  let run = Date.now(), src = '', at = 0, since = 0, dur = NaN, on = false, vol = 1, loop = false, moved = false;
+  const heard = { play: [], pause: [], ended: [] }, tell = k => heard[k].forEach(f => f());
+  const here = () => { const t = on && since ? at + (performance.now() - since) / 1000 : at; return dur > 0 ? Math.min(t, dur) : t; };
+  const stopped = () => Object.assign(new Error('stopped'), { name: 'AbortError' });
+  const el = {
+    preload: 'auto', muted: false,
+    get src() { return src; },
+    set src(v) { el.pause(); src = v || ''; at = 0; dur = NaN; },
+    get paused() { return !on; },
+    get duration() { return dur; },
+    get volume() { return vol; },
+    set volume(v) { vol = v; invoke('sound_set', { player: n, volume: vol, looped: loop }).catch(() => {}); },
+    get loop() { return loop; },
+    set loop(v) { loop = !!v; invoke('sound_set', { player: n, volume: vol, looped: loop }).catch(() => {}); },
+    get currentTime() { return here(); },
+    set currentTime(v) {
+      at = Math.max(0, v || 0); since = 0;
+      // while it plays: jump, unless play() follows right away and does it
+      if (on) { moved = true; queueMicrotask(() => { if (moved && on) el.play().catch(() => {}); }); }
+    },
+    async play() {
+      const mine = ++run, from = here(), was = on;
+      moved = false; on = true; since = 0; at = from;
+      if (!was) tell('play');
+      let r;
+      try { r = await invoke('sound_play', { player: n, path: src, at: from, volume: vol, looped: loop, run: mine }); }
+      catch (e) {
+        if (mine !== run) throw stopped();
+        on = false; tell('pause');
+        throw Object.assign(new Error(String(e)), { name: 'NotSupportedError' });
+      }
+      if (mine !== run) throw stopped();
+      at = r.pos; since = performance.now(); if (r.dur) dur = r.dur;
+    },
+    pause() {
+      if (!on) return;
+      at = here(); on = false; since = 0;
+      invoke('sound_pause', { player: n, run: ++run, unload: false }).catch(() => {});
+      tell('pause');
+    },
+    removeAttribute() { el.src = ''; },
+    load() { invoke('sound_pause', { player: n, run: ++run, unload: true }).catch(() => {}); },
+    addEventListener(k, f) { (heard[k] = heard[k] || []).push(f); },
   };
-  const own = {
-    play: async () => { const n = ++run; unmute(el); await el.play(); if (n === run) thaw(el, renew, () => n === run); },
-    pause: () => { run++; el.pause(); },
-    addEventListener: (...l) => { heard.push(l); el.addEventListener(...l); },
-  };
-  return new Proxy(own, {
-    get: (_, k) => own[k] || (typeof el[k] === 'function' ? el[k].bind(el) : el[k]),
-    set: (_, k, v) => { el[k] = v; return true; },
+  if (T) T.event.listen('sound', ({ payload: p }) => {
+    if (p.player !== n || p.run !== run || !on) return;
+    if (p.what === 'pos') { at = p.pos; since = performance.now(); return; }
+    on = false; since = 0; at = p.what === 'ended' ? 0 : p.pos;
+    tell('pause'); if (p.what === 'ended') tell('ended');
   });
+  return el;
 }
+const newPlayer = n => LINUX ? soundPlayer(n) : new Audio();
 
 // ---------- playback (audio element for sounds, the cell's own <video> for videos) ----------
-const A = newPlayer();
+const A = newPlayer(0);
 A.preload = 'auto';
 let media = A, raf = 0, hoverT = 0, imgT = 0;
 function itemOf(id) { return S.items[id]; }
@@ -192,7 +224,7 @@ async function play(id, from = 0, byHover = false) {
   markCells();
   try {
     if (!src) throw new Error('needs preview');
-    if (LINUX) { src = await mediaUrl(it._preview || it.path, it.mtime); if (S.playing !== id) return; }
+    if (LINUX) src = it._preview || it.path;
     if (A.src !== src) A.src = src;
     A.loop = S.set.loop; A.volume = S.set.vol;
     if (from) A.currentTime = from;
@@ -1132,7 +1164,7 @@ async function listenDrops() {
 // The Rust side decodes the file once and keeps it in memory; the waveform is asked for per view,
 // so zooming goes down to single samples. Cuts are a sorted list of frame positions; the parts
 // between them can each be switched on or off and named, and every part that is on is exported.
-const EA = newPlayer(); EA.preload = 'auto';
+const EA = newPlayer(1); EA.preload = 'auto';
 const ED = { open: false, it: null, info: null, src: null, v: { a: 0, b: 1 }, cuts: [], meta: new Map(), sel: null, head: 0, pos: null, mk: -1, peaks: null, busy: false, again: false, dirty: false, playEnd: null, raf: 0 };
 const edCv = $('ed-wave'), ovCv = $('ed-ov');
 const tcode = f => { const s = Math.max(0, f) / ED.info.sr, m = Math.floor(s / 60), r = s - m * 60; return String(m).padStart(2, '0') + ':' + r.toFixed(3).padStart(6, '0'); };
@@ -1159,7 +1191,7 @@ async function openEditor(it) {
   $('ed-info').textContent = [(info.sr / 1000) + 'K', info.ch === 1 ? 'MONO' : info.ch === 2 ? 'STEREO' : info.ch + 'CH', info.float ? '32-BIT FLOAT' : info.bits + '-BIT', tcode(info.frames)].join(' · ');
   ED.src = it._preview ? fileUrl(it._preview) : NATIVE.has(it.ext) ? fileUrl(it.path) : null;
   if (!ED.src) { try { it._preview = await invoke('preview_wav', { path: it.path }); ED.src = fileUrl(it._preview); } catch (e) { $('ed-msg').textContent = "This format can't be played here; cutting still works."; } }
-  if (LINUX && ED.src) { try { ED.src = await mediaUrl(it._preview || it.path, it.mtime); } catch (e) { ED.src = null; } if (!ED.open || ED.it !== it) return; }
+  if (LINUX && ED.src) ED.src = it._preview || it.path;
   EA.src = ED.src || '';
   renderParts(); fetchPeaks(); drawEd();
 }

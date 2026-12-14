@@ -5,6 +5,8 @@ mod setup;
 mod editor;
 mod watch;
 mod platform;
+#[cfg(target_os = "linux")]
+mod player;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -392,9 +394,11 @@ pub fn run() {
             app.manage(setup::SetupState { needed });
             app.manage(watch::Watch::start(app.handle().clone()));
             app.manage(editor::Editor::default());
+            #[cfg(target_os = "linux")]
+            app.manage(player::Sounds::start(app.handle()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_config, set_settings, add_links, remove_link, scan, preview_wav, start_drag, reveal, data_folder, import_files, move_items, recycle_items, make_dir, set_library, open_folder, write_index, set_comment, set_title, extract_audio, setup::setup_info, setup::finish_setup, editor::editor_open, editor::editor_peaks, editor::editor_export, editor::editor_close])
+        .invoke_handler(tauri::generate_handler![get_config, set_settings, add_links, remove_link, scan, preview_wav, start_drag, reveal, data_folder, import_files, move_items, recycle_items, make_dir, set_library, open_folder, write_index, set_comment, set_title, extract_audio, setup::setup_info, setup::finish_setup, editor::editor_open, editor::editor_peaks, editor::editor_export, editor::editor_close, #[cfg(target_os = "linux")] player::sound_play, #[cfg(target_os = "linux")] player::sound_pause, #[cfg(target_os = "linux")] player::sound_set])
         .run(tauri::generate_context!())
         .expect("error while running Cue");
 }

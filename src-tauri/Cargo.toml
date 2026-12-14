@@ -24,12 +24,13 @@ trash = "5"
 imagesize = "0.13"
 notify = "8"
 
-# Dragging files into other apps: a library on Windows, GTK itself on Linux.
+# Dragging files into other apps: a library on Windows, GTK itself on Linux. Linux also plays sounds through GStreamer.
 [target.'cfg(windows)'.dependencies]
 drag = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+gstreamer = "0.21"
 
 # Decoding in a debug build is slow; optimise the dependencies even there.
 [profile.dev.package."*"]
