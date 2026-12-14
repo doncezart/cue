@@ -1,0 +1,30 @@
+PASS  sound device  |  ['pipewire'] module-null-sink 536870913 
+PASS  app starts and lists the library  |  13 tiles, Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15
+PASS  media loading, for information  |  {"mp3": {"blob": "ok 1.65s", "direct": "error 4"}, "wav": {"blob": "ok 2.40s", "direct": "error 4"}, "mp4": {"blob": "ok 3.00s", "direct": "error 4"}}
+PASS  nothing plays at first  |  
+PASS  plays Boom Cinematic Deep  |  level 9207, at 1.542693 s
+PASS  plays 100% Boom #2 é  |  level 9207, at 1.528256 s
+PASS  plays Format mp3  |  level 4236, at 1.533749 s
+PASS  plays Format flac  |  level 4447, at 1.520355 s
+PASS  plays Format ogg  |  level 4371, at 1.529762 s
+PASS  plays Format m4a  |  level 4395, at 1.471381 s
+PASS  plays Format aiff  |  level 4517, at 1.54381 s
+PASS  plays Riser Short (audio-only)  |  level 983, at 1.527199 s
+PASS  shows images and videos  |  [["Test Clip MKV", "640x360", ""], ["Test Clip Portrait", "720x1280", ""], ["Test Pattern Clip", "1280x720", ""], ["Fractal Square", 800, ""], ["Fractal Unsorted", 800, ""], ["Gradient Texture", 1920, ""]]
+PASS  plays a video with sound  |  level 2797
+PASS  plays a video in the viewer  |  level 2718, at [1.346121, False]
+PASS  moves with the folder list  |  
+PASS  shows new files by itself  |  
+PASS  cuts, plays and exports  |  2 parts, level 2315
+PASS  extracts the sound of a video  |  Test Pattern Clip.wav
+PASS  moves to the trash  |  
+PASS  writes the index files  |  
+PASS  finds the tiles for the mouse tests  |  40
+PASS  starts normally  |  
+PASS  plays on a real click  |  level 7351
+PASS  drags into another app  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/Boom%20Cinematic%20Deep.wav
+PASS  drags a name with odd characters  |  file:///tmp/Cue%20Test%20%231/library/SFX/Impacts/100%25%20Boom%20%232%20%C3%A9.wav
+PASS  plays on a click right after a drag  |  level 7351
+PASS  drags onto a folder in the tree  |  
+PASS  the first sound after a start  |  level 9648 from 63945 samples, Sink Input #457 Corked: no Mute: no Volume: mono: 65536 / 100%, ['41 ms: 0.00', '91 ms: 0.08', '141 ms: 0.13', '191 ms: 0.18', '241 ms: 0.22', '292 ms: 0.27', '342 ms: 0.32', '392 ms: 0.37', '442 ms: 0.42', '492 ms: 0.47', '542 ms: 0.52', '592 ms: 0.57']
+PASS  first run and install  |  /home/runner/.local/share/Cue
