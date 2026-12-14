@@ -1,0 +1,11 @@
+
+(cue:5560): dbind-WARNING **: 09:46:23.696: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+0:00:05.297122507  5613 0x5581af959190 WARN            webkitcommon Source/WebCore/platform/graphics/gstreamer/GStreamerCommon.cpp:1156:isGStreamerPluginAvailable: Plugin subenc not found. Please check your GStreamer installation
+WebKit wasn't able to find a WebVTT encoder. Subtitles handling will be degraded unless gst-plugins-bad is installed.
+0:00:05.297415504  5613 0x5581af959190 WARN     GST_ELEMENT_FACTORY gstelementfactory.c:712:gst_element_factory_make_with_properties: no such element factory "fakevideosink"!
+GStreamer element fakevideosink not found. Please install it
+0:00:05.301762248  5613 0x7fa9f8000b70 WARN                  queue2 gstqueue2.c:2450:gst_queue2_locked_enqueue:<queue2-0> custom-downstream-sticky event can't be added to temp file: custom-downstream-sticky event: 0x5581b568a3e0, time 99:99:99.999999999, seq-num 53, http-headers, uri=(string)blob:tauri://localhost/e401bf62-0ceb-4625-bb05-2e718374f406, http-status-code=(uint)200, request-headers=(structure)"request-headers\,\ Referer\=\(string\)\"\"\,\ Connection\=\(string\)close\,\ Icy-Metadata\=\(string\)1\;", response-headers=(structure)"response-headers\,\ Content-Type\=\(string\)audio/x-wav\,\ Content-Length\=\(guint64\)211724\,\ Referrer-Policy\=\(string\)strict-origin-when-cross-origin\;";
+0:00:19.884615327  5613 0x7fa96400ca10 WARN                   pulse pulsesink.c:704:gst_pulsering_stream_underflow_cb:<autoaudiosink0-actual-sink-pulse> Got underflow
+0:00:19.888504568  5613 0x7fa96400ca10 WARN                   pulse pulsesink.c:704:gst_pulsering_stream_underflow_cb:<autoaudiosink0-actual-sink-pulse> Got underflow
