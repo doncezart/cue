@@ -157,11 +157,12 @@ def stop():
 def t_freezes():
     """How often does a plain player freeze here, without Cue's remedy? Only for information."""
     D.js("""const L=window.__f={el:new Audio(),u:URL.createObjectURL(await(await fetch(window.__TAURI__.core.convertFileSrc(a[0]))).blob())};""", str(HOME / "library/SFX/Format mp3.mp3"))
-    frozen = 0
-    for i in range(12):
-        time.sleep([0.3, 2, 6][i % 3])
-        frozen += D.js("""const f=window.__f,m=f.el,s=ms=>new Promise(r=>setTimeout(r,ms));m.src=f.u;await m.play();await s(700);const t=m.currentTime;await s(300);const z=m.currentTime===t;m.pause();return z?1:0""")
-    return f"{frozen} of 12 froze"
+    frozen = {"from the start": 0, "from the middle": 0}
+    for i in range(24):
+        time.sleep([0.3, 2, 6][i // 2 % 3])
+        way = list(frozen)[i % 2]
+        frozen[way] += D.js("""const f=window.__f,m=f.el,s=ms=>new Promise(r=>setTimeout(r,ms));m.src=f.u;if(a[0])m.currentTime=0.4;await m.play();await s(700);const t=m.currentTime;await s(300);const z=m.currentTime===t;m.pause();return z?1:0""", i % 2)
+    return f"of 12 each: {frozen}"
 
 
 def t_silence():
@@ -277,7 +278,10 @@ def t_editor():
       document.getElementById('ed-split').click(); await sleep(500)""")
     D.shot("3-editor")
     D.js("document.getElementById('ed-play').click()")
-    v = loudness(1.2)
+    v, late = loudness(1.2), ""
+    if v <= 50:
+        # Known on PulseAudio: the player freezes now and then and Cue replaces it, so the sound comes late.
+        v, late = loudness(2.5), ", LATE: silent for the first 1.2 s"
     state = "" if v > 50 else f"{loudness.samples} samples, {follow()} {sound_state()}"
     D.js("document.getElementById('ed-export').click()")
     out = HOME / "library/SFX/Impacts"
@@ -285,7 +289,7 @@ def t_editor():
     time.sleep(0.5)
     D.js("if(!document.getElementById('ed').hidden){document.getElementById('ed-close').click();document.getElementById('ed-close').click()}")
     need(v > 50, f"parts exported, but playback in the editor is silent: {state}")
-    return f"2 parts, level {v:.0f}"
+    return f"2 parts, level {v:.0f}{late}"
 
 
 def t_extract():
