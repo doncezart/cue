@@ -67,7 +67,10 @@ jobs:
           - { os: ubuntu-24.04, app: cue, sound: pipewire }
           - { os: ubuntu-24.04, app: Cue.AppImage, sound: pipewire }
           - { os: ubuntu-24.04, app: Cue.AppImage, sound: pulse }
+          # for comparison, on a sound device that stalls; doesn't have to pass
+          - { os: ubuntu-24.04, app: Cue.AppImage, sound: pulse-null, optional: true }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional || false }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -83,15 +86,6 @@ jobs:
             ${{ matrix.sound == 'pipewire' && 'pipewire pipewire-pulse wireplumber' || 'pulseaudio' }}
           chmod +x out/*
           echo "$PWD/out" >> "$GITHUB_PATH"
-          # a dummy sound card
-          mkdir -p results
-          {
-            uname -r
-            sudo modprobe snd-dummy || { sudo apt-get -o Acquire::Retries=5 install -qy "linux-modules-extra-$(uname -r)"; sudo modprobe snd-dummy; }
-            sudo chmod -R a+rw /dev/snd
-            ls -l /dev/snd
-            cat /proc/asound/cards
-          } > results/sound-card.txt 2>&1 || true
       - name: Use the app
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)

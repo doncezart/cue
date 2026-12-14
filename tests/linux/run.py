@@ -2,7 +2,7 @@
 and drags a file into another window. Needs tauri-driver, WebKitWebDriver, xdotool, openbox,
 pulseaudio and python3-gi, and a display (xvfb-run).
 
-    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results> [pulse|pipewire]
+    python3 tests/linux/run.py <Cue binary or AppImage> <folder for results> [pulse|pulse-null|pipewire]
 """
 import array
 import base64
@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import urllib.parse
@@ -151,6 +152,16 @@ def t_media_probe():
 def stop():
     D.js("document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
     time.sleep(0.3)
+
+
+def t_freezes():
+    """How often does a plain player freeze here, without Cue's remedy? Only for information."""
+    D.js("""const L=window.__f={el:new Audio(),u:URL.createObjectURL(await(await fetch(window.__TAURI__.core.convertFileSrc(a[0]))).blob())};""", str(HOME / "library/SFX/Format mp3.mp3"))
+    frozen = 0
+    for i in range(12):
+        time.sleep([0.3, 2, 6][i % 3])
+        frozen += D.js("""const f=window.__f,m=f.el,s=ms=>new Promise(r=>setTimeout(r,ms));m.src=f.u;await m.play();await s(700);const t=m.currentTime;await s(300);const z=m.currentTime===t;m.pause();return z?1:0""")
+    return f"{frozen} of 12 froze"
 
 
 def t_silence():
@@ -453,13 +464,17 @@ def main():
             time.sleep(1.5)
     else:
         subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
-    # A dummy sound card keeps time like a real one; PulseAudio's own null sink stalls for seconds.
-    card = Path("/proc/asound/Dummy").exists() and sys.argv[3:] != ["pipewire"]
-    sink = ["module-alsa-sink", "device=hw:Dummy,0"] if card else ["module-null-sink"]
+    # GitHub's machines have no sound card. PulseAudio's null sink works in blocks of up to two seconds and
+    # stalls when sounds come and go, so "pulse" gets a pipe that is emptied at the speed of a real card.
+    if sys.argv[3:] == ["pulse"]:
+        fifo = Path(tempfile.mkdtemp()) / "speaker"
+        sink = ["module-pipe-sink", f"file={fifo}", "format=s16le", "rate=44100", "channels=2"]
+    else:
+        sink = ["module-null-sink"]
     r = subprocess.run(["pactl", "load-module", *sink, "sink_name=cue"], capture_output=True, text=True)
-    if r.returncode and card:
-        sink, r = ["module-null-sink"], subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cue"], capture_output=True, text=True)
-    results.append((True, "sound device", f"{sys.argv[3:]} {sink} {r.stdout.strip()} {r.stderr.strip()}"))
+    if sys.argv[3:] == ["pulse"]:
+        start([sys.executable, str(ROOT / "tests/linux/speaker.py"), str(fifo)])
+    results.append((r.returncode == 0, "sound device", f"{sys.argv[3:]} {sink[0]} {r.stdout.strip()} {r.stderr.strip()}"))
     subprocess.run(["pactl", "set-default-sink", "cue"], check=False)
     start(["openbox"])
     start(["tauri-driver"])
@@ -468,6 +483,8 @@ def main():
     if results[-1][0]:
         step("media loading, for information", t_media_probe)
         watch_players()
+        step("freezes of a plain player, for information", t_freezes)
+        time.sleep(1)
         step("nothing plays at first", t_silence)
         for n in ("Boom Cinematic Deep", "100% Boom #2 é", "Format mp3", "Format flac", "Format ogg", "Format m4a", "Format aiff", "Riser Short (audio-only)"):
             step("plays " + n, t_sound(n))
