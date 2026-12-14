@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cue</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+<div class="chassis">
+
+<header class="deck" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region>
+    <div class="logo-tile" data-tauri-drag-region><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.9" d="M17 5.8a8 8 0 1 0 0 12.4"/><path stroke-width="2.1" d="M11.7 10.4v3.2M15.4 8.8v6.4M19.1 11v2"/></svg></div>
+    <div class="brand-text" data-tauri-drag-region><span class="wordmark" data-tauri-drag-region>cue<span data-tauri-drag-region>v01.00</span></span><span class="print" data-tauri-drag-region>ASSET LIBRARY</span></div>
+  </div>
+  <label class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="search" placeholder="Search" spellcheck="false" autocomplete="off" aria-label="Search">
+  </label>
+  <select id="picker" class="picker" aria-label="Folder"></select>
+  <div class="keys">
+    <button id="k-hover" class="key" data-tip="hover" aria-label="Autoplay on Hover"><i class="led"></i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
+    <button id="k-loop" class="key" data-tip="loop" aria-label="Repeat"><i class="led"></i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
+    <div class="theme" role="group" aria-label="Theme" data-tip="theme"><i class="th-thumb" aria-hidden="true"></i>
+      <button data-theme-set="light" aria-label="Light mode"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <button data-theme-set="dark" aria-label="Dark mode"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
+    <button id="k-layout" class="key" data-tip="layout" aria-label="Layout and library"><i class="led"></i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
+  </div>
+  <div class="grille" aria-hidden="true" data-tauri-drag-region></div>
+  <div class="wkeys" role="group" aria-label="Window">
+    <button id="w-min" class="key" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="w-max" class="key" aria-label="Maximize"><svg class="i-max" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/></svg><svg class="i-restore" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="12" height="12" rx="1"/><path d="M8 8V4h12v12h-4"/></svg></button>
+    <button id="w-close" class="key close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+</header>
+
+<div class="main">
+  <nav id="tree" class="tree plate" aria-label="Folders">
+    <div class="modes seg" role="group" aria-label="Section"><button data-mode="sfx" data-tip="sfx">SFX</button><button data-mode="vfx" data-tip="vfx">VFX</button><button data-mode="music" data-tip="music">MUSIC</button></div>
+    <div id="tree-rows" class="tree-rows"></div>
+    <div id="tree-foot" class="tree-foot"></div>
+  </nav>
+  <div class="tray-wrap">
+    <section id="tray" class="tray" tabindex="0" aria-label="Assets">
+      <div class="crumb print">
+        <div class="modes seg crumb-modes" role="group" aria-label="Section"><button data-mode="sfx">SFX</button><button data-mode="vfx">VFX</button><button data-mode="music">MUSIC</button></div>
+        <span id="crumb" class="crumb-t"></span>
+        <span id="disc-tools" class="disc-tools" hidden><button id="play-all" class="mini" data-tip="playall"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span>PLAY ALL</span></button></span>
+        <label class="zoom" data-tip="cell" id="zoom-wrap"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg><input id="zoom" type="range" min="96" max="360" step="4" aria-label="Grid size"></label>
+        <button id="open-here" class="mini icon" data-tip="openhere" aria-label="Open this folder in Explorer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+        <span id="count"></span>
+      </div>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" hidden>
+        <div class="empty-card">
+          <div class="empty-title" id="empty-title"></div>
+          <p id="empty-text"></p>
+          <button id="empty-btn" class="btn" hidden>Link a folder</button>
+        </div>
+      </div>
+    </section>
+    <div id="bar" class="bar" hidden><div id="thumb" class="bar-thumb"><i></i><i></i><i></i></div></div>
+  </div>
+</div>
+
+<footer class="foot print" data-tauri-drag-region><i id="foot-led" class="led"></i><span id="status" data-tauri-drag-region>STARTING…</span><span id="tier" data-tauri-drag-region></span></footer>
+
+<div id="dlg-wrap" class="dlg-wrap" hidden>
+  <div class="dlg plate" role="dialog" aria-label="Layout and library">
+    <div class="dlg-head"><i class="led on"></i><span>LAYOUT</span><button id="dlg-close" class="key sm" aria-label="Close"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="group"><span class="print">GRID SIZE · <b id="cell-px"></b></span><input id="cell" type="range" min="96" max="360" step="4"></label>
+    <div id="groups"></div>
+    <label class="group"><span class="print">VOLUME · <b id="vol-pct">80%</b></span><input id="vol" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+    <div class="dlg-head sub"><i class="led"></i><span>LIBRARY FOLDER</span></div>
+    <div class="roots"><div class="root"><span class="p" id="lib-path"></span></div></div>
+    <div class="row-btns"><button id="lib-open" class="btn">Open</button><button id="lib-move" class="btn">Change…</button><button id="lib-reset" class="btn">Default</button></div>
+    <p class="note">Five folders live here: SFX, VFX, Music, Discovery (new files waiting to be sorted) and Archived. Changing the library folder moves nothing: Cue starts using the other folder.</p>
+    <div class="dlg-head sub"><i class="led"></i><span>LINKED FOLDERS</span></div>
+    <div id="links" class="roots"></div>
+    <div class="row-btns"><button id="add-link" class="btn">Link folder…</button><button id="rescan" class="btn">Rescan</button></div>
+    <p class="note" id="data-note"></p>
+    <p class="note" id="index-note"></p>
+  </div>
+</div>
+
+<div id="drop" class="drop" hidden></div>
+<div id="menu" class="menu" hidden><input id="menu-q" type="text" placeholder="Move to folder…" spellcheck="false" autocomplete="off"><div id="menu-opts" class="opts"></div></div>
+<div id="lb" class="lb" hidden></div>
+<div id="note" class="note-pop" hidden>
+  <div class="note-head print"><i class="led on"></i><span>TITLE AND COMMENT</span><b id="note-name"></b></div>
+  <label class="note-field"><span class="print">TITLE</span><input id="note-title" type="text" spellcheck="true" autocomplete="off"></label>
+  <label class="note-field"><span class="print">COMMENT</span><textarea id="note-text" rows="4" spellcheck="true" placeholder="What is it, where did it work, how to use it…"></textarea></label>
+  <div class="note-btns"><button id="note-save" class="btn acc">Save</button><button id="note-del" class="btn">Clear both</button><span class="print">CTRL+ENTER</span></div>
+  <p class="note">An empty title shows the file name. Both are kept next to the file (its folder's _cue/titles.json and comments.json) and listed in the index files, so AI tools see them too. The file itself is not renamed.</p>
+</div>
+<div id="ctx" class="ctx" role="menu" hidden></div>
+<div id="ed" class="ed" hidden>
+  <div class="ed-head">
+    <i class="led on"></i><span class="print">EDIT AUDIO</span><b id="ed-name"></b><span class="print" id="ed-info"></span>
+    <div class="ed-keys">
+      <button class="key" id="ed-play" aria-label="Play" title="Play / pause (Space)"><svg class="i-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg><svg class="i-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg></button>
+      <button class="key" id="ed-zout" aria-label="Zoom out" title="Zoom out (-)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+      <button class="key" id="ed-zin" aria-label="Zoom in" title="Zoom in (+)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button class="key" id="ed-fit" aria-label="Whole file" title="Whole file (0)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button class="key" id="ed-close" aria-label="Close" title="Close (Esc)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+  <canvas id="ed-ov" class="ed-ov" aria-label="Whole file"></canvas>
+  <div class="ed-wave"><canvas id="ed-wave" aria-label="Waveform"></canvas></div>
+  <div class="ed-tools">
+    <button class="btn" id="ed-split" title="Split at the playhead, or at both ends of the selection (S)">Split</button>
+    <button class="btn" id="ed-keep" title="Keep only the selection (K)">Keep selection</button>
+    <button class="btn" id="ed-drop" title="Leave the selection out (X)">Cut selection out</button>
+    <button class="btn" id="ed-unmark" title="Remove the selected split (Delete)">Remove split</button>
+    <span class="ed-read print" id="ed-read"></span>
+  </div>
+  <div class="ed-parts" id="ed-parts"></div>
+  <div class="ed-foot">
+    <span class="ed-msg" id="ed-msg"></span>
+    <label class="ed-fade print" title="A very short fade at both ends of every part, so cuts never click. 0 = none.">DE-CLICK FADE <input id="ed-fade" type="number" min="0" max="50" step="1" value="2"> MS</label>
+    <button class="btn acc" id="ed-export">Export</button>
+  </div>
+  <p class="ed-help print">CLICK = PLAYHEAD · DRAG = SELECT · DRAG A SPLIT TO MOVE IT · WHEEL = ZOOM · SHIFT+WHEEL = SCROLL · ←/→ NUDGE 1 MS (SHIFT 10 MS, ALT 1 SAMPLE) · NEW FILES ARE WAV, NEXT TO THE ORIGINAL</p>
+</div>
+</div>
+<div id="setup" class="setup" hidden data-tauri-drag-region>
+  <button id="setup-close" class="key sm setup-x" aria-label="Close"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="setup-card plate" role="dialog" aria-label="Set up Cue">
+    <div class="setup-top"><span class="wordmark">cue<span>v01.00</span></span><span class="print" id="setup-count">SETUP · 1 / 1</span></div>
+    <!-- One step for now; the tutorial adds more .setup-step sections after this one. -->
+    <section class="setup-step" data-step="home">
+      <h2>Where should Cue live?</h2>
+      <p class="setup-lead">Cue keeps its own data (settings, waveforms, index files) and your library together in one folder.</p>
+      <div class="seg" id="setup-mode"><button data-v="here">HERE</button><button data-v="install">INSTALL</button><button data-v="custom">CHOOSE FOLDER</button></div>
+      <div class="roots"><div class="root"><span class="p" id="setup-home"></span><button id="setup-pick" class="btn sm" hidden>Change…</button></div></div>
+      <p class="note" id="setup-what"></p>
+      <div class="setup-opts">
+        <button class="opt" id="opt-move"><i class="led"></i>Move Cue.exe into this folder</button>
+        <button class="opt" id="opt-start"><i class="led"></i>Start menu shortcut</button>
+        <button class="opt" id="opt-desk"><i class="led"></i>Desktop shortcut</button>
+      </div>
+      <div class="dlg-head sub"><i class="led"></i><span>LIBRARY FOLDER</span></div>
+      <div class="roots"><div class="root"><span class="p" id="setup-lib"></span></div></div>
+      <div class="row-btns"><button id="setup-lib-pick" class="btn">Change…</button><button id="setup-lib-reset" class="btn">Default</button></div>
+      <p class="note">SFX, VFX, Music, Discovery and Archived folders are made in it. You can change it later in Layout.</p>
+    </section>
+    <div class="setup-foot"><span class="setup-err" id="setup-err"></span><button id="setup-go" class="btn acc">Start Cue</button></div>
+  </div>
+</div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+# Push a tag like v1.2.3 and this builds Cue.exe and publishes it as a release.
+# The message of the tag becomes the release notes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          test "v$version" = "$TAG" || { echo "Tag $TAG does not match version $version"; exit 1; }
+
+      - name: Build
+        run: |
+          npm ci
+          npm run release
+          cp src-tauri/target/release/cue.exe Cue.exe
+
+      - name: Publish
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          sha256sum Cue.exe
+          gh release create "$TAG" Cue.exe --title "Cue ${TAG#v}" --notes-from-tag --verify-tag

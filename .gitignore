@@ -1,0 +1,28 @@
+# dependencies and build output
+node_modules/
+target/
+src-tauri/gen/schemas/
+*.exe
+
+# Cue's own data when it is run from this folder
+/data/
+/library/
+cue-data/
+Cue Library/
+
+# files Cue writes into library folders (they hold full local paths)
+_cue/
+LIBRARY.md
+COMMENTS.md
+
+# local research notes
+/docs/
+
+# secrets, logs, editor and system files
+.env*
+*.log
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
